@@ -1,0 +1,50 @@
+import uuid
+from datetime import datetime, timezone
+from sqlalchemy import Column, String, Float, Date, DateTime, Boolean, ForeignKey, UniqueConstraint, Index
+from sqlalchemy.orm import relationship
+from app.database import Base
+
+
+def generate_reading_id() -> str:
+    return f"rdg-{uuid.uuid4().hex[:10]}"
+
+
+class Sensor(Base):
+    __tablename__ = "sensors"
+
+    sensor_id = Column(String(64), primary_key=True, index=True)
+    field_id = Column(String(64), ForeignKey("fields.field_id", ondelete="CASCADE"), nullable=False, index=True)
+    sensor_type = Column(String(120), nullable=False, default="Capacitive Soil Moisture Probe")
+    installation_date = Column(Date, nullable=True)
+    sensor_location = Column(String(200), nullable=True)
+    sensor_status = Column(String(30), nullable=False, default="Online")
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    # Relationships
+    field = relationship("Field", back_populates="sensors")
+    readings = relationship("SensorReading", back_populates="sensor", cascade="all, delete-orphan")
+
+
+class SensorReading(Base):
+    __tablename__ = "sensor_readings"
+    __table_args__ = (
+        UniqueConstraint("sensor_id", "reading_timestamp", name="uq_sensor_reading_timestamp"),
+        Index("ix_sensor_readings_field_time", "field_id", "reading_timestamp"),
+        Index("ix_sensor_readings_sensor_time", "sensor_id", "reading_timestamp"),
+    )
+
+    reading_id = Column(String(64), primary_key=True, default=generate_reading_id, index=True)
+    sensor_id = Column(String(64), ForeignKey("sensors.sensor_id", ondelete="CASCADE"), nullable=False, index=True)
+    field_id = Column(String(64), ForeignKey("fields.field_id", ondelete="CASCADE"), nullable=False, index=True)
+    soil_moisture = Column(Float, nullable=False)
+    soil_temperature = Column(Float, nullable=True)
+    air_temperature = Column(Float, nullable=True)
+    soil_ph = Column(Float, nullable=True)
+    reading_timestamp = Column(DateTime(timezone=True), nullable=False, index=True)
+    notes = Column(String(500), nullable=True)
+    is_simulated = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    # Relationships
+    sensor = relationship("Sensor", back_populates="readings")
+    field = relationship("Field", back_populates="sensor_readings")

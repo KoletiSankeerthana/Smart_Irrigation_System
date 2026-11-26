@@ -1,0 +1,234 @@
+{
+  "best_model": "RandomForest",
+  "best_volume_model": "GradientBoostingRegressor",
+  "trained_at": "2026-11-26T16:26:24.964057+00:00",
+  "dataset_summary": {
+    "total_records": 150,
+    "train_records": 120,
+    "test_records": 30
+  },
+  "classification_metrics": {
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0,
+    "roc_auc": 1.0,
+    "confusion_matrix": {
+      "tn": 16,
+      "fp": 0,
+      "fn": 0,
+      "tp": 14
+    },
+    "classification_report": {
+      "No Irrigation": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 16.0
+      },
+      "Requires Irrigation": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 14.0
+      },
+      "accuracy": 1.0,
+      "macro avg": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 30.0
+      },
+      "weighted avg": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 30.0
+      }
+    },
+    "model_name": "RandomForest"
+  },
+  "model_comparison": [
+    {
+      "model_name": "RandomForest",
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "roc_auc": 1.0,
+      "volume_mae_liters": null,
+      "is_best": true
+    },
+    {
+      "model_name": "GradientBoosting",
+      "accuracy": 0.9667,
+      "precision": 1.0,
+      "recall": 0.9286,
+      "f1_score": 0.963,
+      "roc_auc": 1.0,
+      "volume_mae_liters": null,
+      "is_best": false
+    },
+    {
+      "model_name": "DecisionTree",
+      "accuracy": 0.9667,
+      "precision": 1.0,
+      "recall": 0.9286,
+      "f1_score": 0.963,
+      "roc_auc": 0.9643,
+      "volume_mae_liters": null,
+      "is_best": false
+    },
+    {
+      "model_name": "LogisticRegression",
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "roc_auc": 1.0,
+      "volume_mae_liters": null,
+      "is_best": false
+    },
+    {
+      "model_name": "LSTM",
+      "accuracy": 0.5333,
+      "precision": 0.5333,
+      "recall": 0.5333,
+      "f1_score": 0.5333,
+      "roc_auc": 0.5226,
+      "volume_mae_liters": 339536.1,
+      "is_best": false
+    }
+  ],
+  "regressor_comparison": [
+    {
+      "model_name": "RandomForestRegressor",
+      "volume_mae_liters": 31865.3,
+      "volume_rmse_liters": 73962.2,
+      "volume_r2": 0.9666,
+      "is_best": false
+    },
+    {
+      "model_name": "GradientBoostingRegressor",
+      "volume_mae_liters": 17839.8,
+      "volume_rmse_liters": 54028.8,
+      "volume_r2": 0.9822,
+      "is_best": true
+    },
+    {
+      "model_name": "LinearRegression",
+      "volume_mae_liters": 158785.2,
+      "volume_rmse_liters": 184642.3,
+      "volume_r2": 0.7916,
+      "is_best": false
+    }
+  ],
+  "feature_importance": [
+    {
+      "feature": "soil_moisture_pct",
+      "importance": 0.2301
+    },
+    {
+      "feature": "moisture_lag_1",
+      "importance": 0.2196
+    },
+    {
+      "feature": "days_since_sowing",
+      "importance": 0.0668
+    },
+    {
+      "feature": "weather_rainfall_prob_pct",
+      "importance": 0.0567
+    },
+    {
+      "feature": "weather_humidity_pct",
+      "importance": 0.0493
+    },
+    {
+      "feature": "field_area_acres",
+      "importance": 0.0453
+    },
+    {
+      "feature": "soil_type_Clay",
+      "importance": 0.031
+    },
+    {
+      "feature": "weather_temperature_c",
+      "importance": 0.03
+    },
+    {
+      "feature": "crop_growth_stage_Vegetative",
+      "importance": 0.0298
+    },
+    {
+      "feature": "air_temperature_c",
+      "importance": 0.0289
+    },
+    {
+      "feature": "soil_temperature_c",
+      "importance": 0.0256
+    },
+    {
+      "feature": "crop_type_Rice",
+      "importance": 0.0247
+    },
+    {
+      "feature": "crop_type_Cotton",
+      "importance": 0.0192
+    },
+    {
+      "feature": "crop_type_Wheat",
+      "importance": 0.019
+    },
+    {
+      "feature": "soil_type_Red Soil",
+      "importance": 0.019
+    },
+    {
+      "feature": "moisture_change_rate",
+      "importance": 0.0179
+    },
+    {
+      "feature": "crop_type_Maize",
+      "importance": 0.0155
+    },
+    {
+      "feature": "soil_type_Black Soil",
+      "importance": 0.0148
+    },
+    {
+      "feature": "crop_type_Tomato",
+      "importance": 0.012
+    },
+    {
+      "feature": "crop_growth_stage_Fruiting",
+      "importance": 0.012
+    },
+    {
+      "feature": "soil_type_Loamy",
+      "importance": 0.0115
+    },
+    {
+      "feature": "crop_growth_stage_Flowering",
+      "importance": 0.011
+    },
+    {
+      "feature": "soil_type_Sandy Loam",
+      "importance": 0.0103
+    },
+    {
+      "feature": "weather_wind_speed_kmh",
+      "importance": 0.0
+    },
+    {
+      "feature": "soil_ph",
+      "importance": 0.0
+    }
+  ],
+  "best_volume_metrics": {
+    "volume_mae_liters": 17839.8,
+    "volume_rmse_liters": 54028.8,
+    "volume_r2": 0.9822,
+    "model_name": "GradientBoostingRegressor"
+  }
+}

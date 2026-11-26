@@ -1,0 +1,14 @@
+{
+  "registered_model_name": "KrishiJal_Production_Irrigation_Model",
+  "selected_architecture": "RandomForest",
+  "source_run_id": "5620cc64d5bc43db937245d21256d7c8",
+  "version": "1.2.0",
+  "registered_at": "2026-11-26T16:26:24.928247+00:00",
+  "metrics": {
+    "f1_score": 1.0,
+    "accuracy": 1.0,
+    "roc_auc": 1.0
+  },
+  "status": "Production-Ready",
+  "mlflow_tracking_uri": "sqlite:///C:/Users/saipa/OneDrive/Desktop/infosys_project/backend/data/mlflow.db"
+}
