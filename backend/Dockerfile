@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+COPY backend/requirements.txt .
 RUN python -m pip install --upgrade pip \
     && pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
@@ -38,11 +38,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
-COPY alembic.ini ./
-COPY alembic ./alembic
-COPY app ./app
-COPY data ./data
-COPY scripts ./scripts
+COPY backend/alembic.ini ./
+COPY backend/alembic ./alembic
+COPY backend/app ./app
+COPY backend/data ./data
+COPY backend/scripts ./scripts
 
 RUN chmod +x /app/scripts/docker_entrypoint.sh \
     && groupadd --system --gid 1001 appgroup \
@@ -55,6 +55,6 @@ USER appuser
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=8s --start-period=25s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:8000/health || exit 1
+  CMD curl -fsS "http://127.0.0.1:${PORT:-${BACKEND_PORT:-8000}}/health" || exit 1
 
 CMD ["/app/scripts/docker_entrypoint.sh"]

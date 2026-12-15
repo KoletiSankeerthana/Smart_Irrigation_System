@@ -121,7 +121,7 @@ jobs:
       - name: Validate Backend Docker Build (No Push)
         uses: docker/build-push-action@v6
         with:
-          context: ./backend
+          context: .
           file: ./backend/Dockerfile
           push: false
           tags: krishijal-backend:pr-check
