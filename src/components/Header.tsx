@@ -2,21 +2,23 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { 
-  Menu, 
-  Bell, 
-  CloudSun, 
-  User, 
-  ChevronDown, 
-  Languages, 
-  LogOut, 
-  Check, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Sparkles 
+import {
+  Menu,
+  Bell,
+  CloudSun,
+  User,
+  ChevronDown,
+  Languages,
+  LogOut,
+  Check,
+  AlertTriangle,
+  CheckCircle2,
+  Sparkles
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
-import { INITIAL_WEATHER, INITIAL_ALERTS } from '@/lib/mockData';
+import { INITIAL_ALERTS } from '@/lib/mockData';
+import { fieldDataService } from '@/lib/fieldDataService';
+import { mapApiWeatherToCondition } from '@/lib/weatherUtils';
 import { LanguageCode, WeatherCondition } from '@/types';
 
 interface HeaderProps {
@@ -30,7 +32,8 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, weather }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
 
-  const activeWeather = weather || INITIAL_WEATHER;
+  const [fetchedWeather, setFetchedWeather] = useState<WeatherCondition | null>(null);
+  const activeWeather = weather || fetchedWeather;
   const lang: LanguageCode = user?.preferredLanguage || 'en';
   const unreadAlerts = INITIAL_ALERTS.filter(a => !a.read);
 
@@ -49,7 +52,15 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, weather }) => {
     } catch {
       setCurrentDateFormatted(new Date().toLocaleDateString());
     }
-  }, []);
+
+    if (!weather) {
+      fieldDataService
+        .syncFieldsFromBackend()
+        .then((synced) => fieldDataService.fetchWeatherForField(synced?.[0]?.id || 'fld-01'))
+        .then((data) => setFetchedWeather(mapApiWeatherToCondition(data)))
+        .catch(() => setFetchedWeather(null));
+    }
+  }, [weather]);
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-emerald-900/10 px-4 sm:px-6 py-3 shadow-soft">
@@ -91,9 +102,15 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, weather }) => {
           {/* Quick Weather Capsule */}
           <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50/80 border border-emerald-200/80 text-xs font-semibold text-slate-700">
             <CloudSun className="h-4 w-4 text-emerald-700" />
-            <span>{activeWeather.currentTemp}°C</span>
-            <span className="text-slate-300">|</span>
-            <span className="text-emerald-800">{activeWeather.condition}</span>
+            {activeWeather ? (
+              <>
+                <span>{activeWeather.currentTemp}°C</span>
+                <span className="text-slate-300">|</span>
+                <span className="text-emerald-800">{activeWeather.condition}</span>
+              </>
+            ) : (
+              <span className="text-slate-500">Live Weather</span>
+            )}
           </div>
 
           {/* KrishiJal AI Assistant Shortcut */}
@@ -136,9 +153,8 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, weather }) => {
                       updateLanguage(l.code as LanguageCode);
                       setShowLanguageMenu(false);
                     }}
-                    className={`w-full px-3 py-2 text-xs flex items-center justify-between text-left hover:bg-emerald-50 ${
-                      lang === l.code ? 'font-bold text-emerald-900 bg-emerald-50/60' : 'text-slate-700'
-                    }`}
+                    className={`w-full px-3 py-2 text-xs flex items-center justify-between text-left hover:bg-emerald-50 ${lang === l.code ? 'font-bold text-emerald-900 bg-emerald-50/60' : 'text-slate-700'
+                      }`}
                   >
                     <span>{l.label}</span>
                     {lang === l.code && <Check className="h-3.5 w-3.5 text-emerald-700" />}
@@ -189,9 +205,8 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, weather }) => {
                   {INITIAL_ALERTS.map((alert) => (
                     <div
                       key={alert.id}
-                      className={`p-3 hover:bg-slate-50 transition-colors text-xs ${
-                        !alert.read ? 'bg-emerald-50/30' : ''
-                      }`}
+                      className={`p-3 hover:bg-slate-50 transition-colors text-xs ${!alert.read ? 'bg-emerald-50/30' : ''
+                        }`}
                     >
                       <div className="flex items-start gap-2.5">
                         {alert.severity === 'critical' ? (
@@ -241,7 +256,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuToggle, weather }) => {
               <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-elevated border border-slate-100 py-2 z-50 animate-in fade-in">
                 <div className="px-4 py-2.5 border-b border-slate-100">
                   <p className="font-bold text-xs text-slate-900">{user?.fullName || 'Rajesh Patel'}</p>
-                  <p className="text-[11px] text-slate-500">{user?.email || 'rajesh.farmer@example.com'}</p>
+                  <p className="text-[11px] text-slate-500">{user?.email || 'demo.farmer@example.com'}</p>
                   <p className="text-[11px] text-emerald-800 font-semibold mt-0.5">{user?.district || 'Dharwad'}, {user?.state || 'Karnataka'}</p>
                 </div>
 

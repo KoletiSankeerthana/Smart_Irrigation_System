@@ -1,31 +1,31 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { 
-  Droplets, 
-  User, 
-  Mail, 
-  Phone, 
-  Lock, 
-  Eye, 
-  EyeOff, 
-  MapPin, 
-  Languages, 
-  CheckCircle2, 
-  AlertCircle, 
+import {
+  Droplets,
+  User,
+  Mail,
+  Phone,
+  Lock,
+  Eye,
+  EyeOff,
+  MapPin,
+  AlertCircle,
   ArrowRight,
-  ShieldCheck,
-  Check
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
+import { useTranslation } from '@/lib/languageContext';
+import { LanguageSelector } from '@/components/common/LanguageSelector';
 import { INDIAN_STATES_DISTRICTS } from '@/lib/mockData';
+import { SUPPORTED_LANGUAGES } from '@/lib/i18n';
 import { LanguageCode } from '@/types';
 
 export default function RegisterPage() {
   const router = useRouter();
   const { register } = useAuth();
+  const { lang, t, setLanguage } = useTranslation();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -38,23 +38,25 @@ export default function RegisterPage() {
   const [state, setState] = useState('Karnataka');
   const [district, setDistrict] = useState('Dharwad');
   const [village, setVillage] = useState('');
-  const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>('en');
+  const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>(lang);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
   const [serverError, setServerError] = useState('');
 
-  // Update districts when state changes
+  useEffect(() => {
+    setPreferredLanguage(lang);
+  }, [lang]);
+
   const handleStateChange = (newState: string) => {
     setState(newState);
     const districts = INDIAN_STATES_DISTRICTS[newState] || [];
     setDistrict(districts[0] || '');
   };
 
-  // Password strength calculation
   const calculatePasswordStrength = (pass: string) => {
-    if (!pass) return { score: 0, label: 'None', color: 'bg-slate-200' };
+    if (!pass) return { score: 0, label: t.auth.strengthNone, color: 'bg-slate-200' };
     let score = 0;
     if (pass.length >= 6) score += 1;
     if (pass.length >= 8) score += 1;
@@ -63,14 +65,14 @@ export default function RegisterPage() {
 
     switch (score) {
       case 1:
-        return { score: 25, label: 'Weak', color: 'bg-red-500' };
+        return { score: 25, label: t.auth.strengthWeak, color: 'bg-red-500' };
       case 2:
-        return { score: 50, label: 'Fair', color: 'bg-amber-500' };
+        return { score: 50, label: t.auth.strengthFair, color: 'bg-amber-500' };
       case 3:
-        return { score: 75, label: 'Good', color: 'bg-blue-500' };
+        return { score: 75, label: t.auth.strengthGood, color: 'bg-blue-500' };
       case 4:
       default:
-        return { score: 100, label: 'Strong', color: 'bg-emerald-600' };
+        return { score: 100, label: t.auth.strengthStrong, color: 'bg-emerald-600' };
     }
   };
 
@@ -79,45 +81,34 @@ export default function RegisterPage() {
   const validate = () => {
     const err: Record<string, string> = {};
 
-    if (!fullName.trim()) {
-      err.fullName = 'Full name is required';
-    }
-
+    if (!fullName.trim()) err.fullName = t.auth.valFullName;
     if (!email.trim()) {
-      err.email = 'Email address is required';
+      err.email = t.auth.valEmailReq;
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      err.email = 'Please enter a valid email address';
+      err.email = t.auth.valEmailInvalid;
     }
 
     if (!mobile.trim()) {
-      err.mobile = 'Mobile number is required';
+      err.mobile = t.auth.valMobileReq;
     } else if (!/^[6-9]\d{9}$/.test(mobile.replace(/\s+/g, ''))) {
-      err.mobile = 'Please enter a valid 10-digit Indian mobile number';
+      err.mobile = t.auth.valMobileInvalid;
     }
 
     if (!password) {
-      err.password = 'Password is required';
+      err.password = t.auth.validationPasswordRequired;
     } else if (password.length < 6) {
-      err.password = 'Password must be at least 6 characters';
+      err.password = t.auth.validationPasswordMin;
     }
 
     if (!confirmPassword) {
-      err.confirmPassword = 'Confirmation password is required';
+      err.confirmPassword = t.auth.valConfirmReq;
     } else if (password !== confirmPassword) {
-      err.confirmPassword = 'Passwords do not match';
+      err.confirmPassword = t.auth.valPasswordMismatch;
     }
 
-    if (!state) {
-      err.state = 'Please select your state';
-    }
-
-    if (!district) {
-      err.district = 'Please select your district';
-    }
-
-    if (!termsAccepted) {
-      err.terms = 'You must accept the terms of use and agricultural privacy policy';
-    }
+    if (!state) err.state = t.auth.valStateReq;
+    if (!district) err.district = t.auth.valDistrictReq;
+    if (!termsAccepted) err.terms = t.auth.valTermsReq;
 
     setErrors(err);
     return Object.keys(err).length === 0;
@@ -145,30 +136,30 @@ export default function RegisterPage() {
     if (result.success) {
       router.push('/dashboard');
     } else {
-      setServerError(result.error || 'Registration failed. Please try again.');
+      setServerError(result.error || t.auth.loginFailed);
     }
   };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#122e1f] via-[#1a422d] to-[#0e2418] flex flex-col justify-center py-10 sm:px-6 lg:px-8 relative overflow-hidden">
-      {/* Agricultural grid background */}
       <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#52b788_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
 
       <div className="sm:mx-auto sm:w-full sm:max-w-xl relative z-10 px-4">
-        {/* Header Branding */}
-        <div className="text-center mb-6">
-          <Link href="/login" className="inline-flex items-center justify-center h-14 w-14 rounded-2xl bg-gradient-to-tr from-emerald-500 to-green-400 shadow-xl mb-3">
-            <Droplets className="h-8 w-8 text-emerald-950 fill-current" />
-          </Link>
-          <h1 className="text-2xl font-black text-white tracking-tight">
-            Farmer Registration
-          </h1>
-          <p className="text-xs text-emerald-200 mt-1">
-            Join KrishiJal AI to automate water conservation & monitor field telemetry
-          </p>
+        <div className="flex justify-center mb-4">
+          <LanguageSelector variant="dark" />
         </div>
 
-        {/* Card */}
+        <div className="text-center mb-6">
+          <Link
+            href="/login"
+            className="inline-flex items-center justify-center h-14 w-14 rounded-2xl bg-gradient-to-tr from-emerald-500 to-green-400 shadow-xl mb-3"
+          >
+            <Droplets className="h-8 w-8 text-emerald-950 fill-current" />
+          </Link>
+          <h1 className="text-2xl font-black text-white tracking-tight">{t.auth.registerHeading}</h1>
+          <p className="text-xs text-emerald-200 mt-1">{t.auth.registerSubtitle}</p>
+        </div>
+
         <div className="bg-white/95 backdrop-blur-md py-8 px-6 sm:px-10 shadow-elevated rounded-3xl border border-white/20">
           {serverError && (
             <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-700">
@@ -178,10 +169,9 @@ export default function RegisterPage() {
           )}
 
           <form onSubmit={handleRegister} className="space-y-4">
-            {/* Full Name */}
             <div>
               <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1">
-                Farmer Full Name <span className="text-red-500">*</span>
+                {t.auth.fullName} <span className="text-red-500">*</span>
               </label>
               <div className="relative">
                 <User className="h-4 w-4 text-slate-600 absolute left-3.5 top-3" />
@@ -197,11 +187,10 @@ export default function RegisterPage() {
               {errors.fullName && <p className="text-red-500 text-xs mt-1">{errors.fullName}</p>}
             </div>
 
-            {/* Email and Mobile Number */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1">
-                  Email Address <span className="text-red-500">*</span>
+                  {t.auth.emailAddress} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <Mail className="h-4 w-4 text-slate-600 absolute left-3.5 top-3" />
@@ -219,7 +208,7 @@ export default function RegisterPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1">
-                  Mobile Number <span className="text-red-500">*</span>
+                  {t.auth.mobileNumber} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <Phone className="h-4 w-4 text-slate-600 absolute left-3.5 top-3" />
@@ -237,11 +226,10 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            {/* Password and Confirm Password */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1">
-                  Password <span className="text-red-500">*</span>
+                  {t.auth.password} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <Lock className="h-4 w-4 text-slate-600 absolute left-3.5 top-3" />
@@ -266,7 +254,7 @@ export default function RegisterPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1">
-                  Confirm Password <span className="text-red-500">*</span>
+                  {t.auth.confirmPassword} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <Lock className="h-4 w-4 text-slate-600 absolute left-3.5 top-3" />
@@ -290,11 +278,10 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            {/* Password Strength Meter */}
             {password && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-600 font-medium">Password Strength:</span>
+                  <span className="text-slate-600 font-medium">{t.auth.password}:</span>
                   <span className="font-semibold text-slate-900">{passwordStrength.label}</span>
                 </div>
                 <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
@@ -306,11 +293,10 @@ export default function RegisterPage() {
               </div>
             )}
 
-            {/* State, District and Village Selection */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1">
-                  State <span className="text-red-500">*</span>
+                  {t.auth.state} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <MapPin className="h-4 w-4 text-slate-600 absolute left-3.5 top-3 pointer-events-none" />
@@ -328,7 +314,7 @@ export default function RegisterPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1">
-                  District <span className="text-red-500">*</span>
+                  {t.auth.district} <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={district}
@@ -343,47 +329,43 @@ export default function RegisterPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1">
-                  Village <span className="text-slate-400 text-[10px] font-normal">(Optional)</span>
+                  {t.auth.villageOptional}
                 </label>
                 <input
                   type="text"
                   value={village}
                   onChange={(e) => setVillage(e.target.value)}
-                  placeholder="e.g. Navalgund"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-hidden focus:border-emerald-600 bg-white"
                 />
               </div>
             </div>
 
-            {/* Preferred Language (English, Hindi, Kannada) */}
             <div>
               <label className="block text-xs font-semibold text-slate-900 uppercase tracking-wide mb-1.5">
-                Preferred Interface Language (Sarvam AI Ready)
+                {t.auth.preferredLanguage}
               </label>
               <div className="grid grid-cols-3 gap-2">
-                {[
-                  { code: 'en', label: 'English', sub: 'English' },
-                  { code: 'hi', label: 'हिन्दी', sub: 'Hindi' },
-                  { code: 'kn', label: 'ಕನ್ನಡ', sub: 'Kannada' },
-                ].map((l) => (
+                {SUPPORTED_LANGUAGES.map((l) => (
                   <button
                     key={l.code}
                     type="button"
-                    onClick={() => setPreferredLanguage(l.code as LanguageCode)}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex flex-col items-center justify-center transition-all ${
+                    onClick={() => {
+                      setPreferredLanguage(l.code);
+                      setLanguage(l.code);
+                    }}
+                    className={`min-h-[44px] py-2 px-3 rounded-xl border text-xs font-bold flex flex-col items-center justify-center transition-all ${
                       preferredLanguage === l.code
                         ? 'border-emerald-700 bg-emerald-50 text-emerald-950 shadow-xs ring-1 ring-emerald-600'
                         : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    <span>{l.label}</span>
-                    <span className="text-[10px] font-normal text-slate-500">{l.sub}</span>
+                    <span>{l.nativeLabel}</span>
+                    <span className="text-[10px] font-normal text-slate-500">{l.label}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Terms and Conditions Checkbox */}
             <div className="pt-2">
               <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-800">
                 <input
@@ -393,37 +375,35 @@ export default function RegisterPage() {
                   className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 accent-emerald-700 cursor-pointer"
                 />
                 <span>
-                  I agree to the Terms of Service and consent to soil telemetry and predictive water analytics for agricultural purposes.
+                  {t.auth.termsPrefix} {t.auth.termsLink}
                 </span>
               </label>
               {errors.terms && <p className="text-red-500 text-xs mt-1">{errors.terms}</p>}
             </div>
 
-            {/* Register Button */}
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full mt-4 py-3 px-4 rounded-xl text-sm font-bold bg-gradient-to-r from-emerald-800 to-teal-800 hover:from-emerald-900 hover:to-teal-900 text-white shadow-lg shadow-emerald-950/20 flex items-center justify-center gap-2 transition-all transform active:scale-[0.99]"
+              className="w-full min-h-[44px] mt-4 py-3 px-4 rounded-xl text-sm font-bold bg-gradient-to-r from-emerald-800 to-teal-800 hover:from-emerald-900 hover:to-teal-900 text-white shadow-lg shadow-emerald-950/20 flex items-center justify-center gap-2 transition-all"
             >
               {isLoading ? (
-                <span>Registering Farmer Profile...</span>
+                <span>{t.auth.creatingAccount}</span>
               ) : (
                 <>
-                  <span>Complete Registration & Go to Dashboard</span>
+                  <span>{t.auth.createAccountBtn}</span>
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
             </button>
           </form>
 
-          {/* Login Link */}
           <div className="mt-6 text-center text-xs text-slate-600 pt-4 border-t border-slate-100">
-            Already registered with KrishiJal?{' '}
+            {t.auth.alreadyHaveAccount}{' '}
             <Link
               href="/login"
               className="font-bold text-emerald-800 hover:text-emerald-900 underline underline-offset-2 ml-1"
             >
-              Log in to your dashboard
+              {t.auth.signInLink}
             </Link>
           </div>
         </div>

@@ -9,7 +9,8 @@ from app.schemas.farmer import FarmerCreate, FarmerResponse
 router = APIRouter(prefix="/api/farmers", tags=["Farmers"])
 
 
-@router.post("/", response_model=FarmerResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=FarmerResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=FarmerResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def register_farmer(payload: FarmerCreate, db: Session = Depends(get_db)):
     """Register a new farmer in KrishiJal."""
     existing = (
@@ -37,7 +38,8 @@ def register_farmer(payload: FarmerCreate, db: Session = Depends(get_db)):
     return farmer
 
 
-@router.get("/", response_model=List[FarmerResponse])
+@router.get("", response_model=List[FarmerResponse])
+@router.get("/", response_model=List[FarmerResponse], include_in_schema=False)
 def list_farmers(db: Session = Depends(get_db)):
     """Retrieve all registered farmers."""
     return db.query(Farmer).order_by(Farmer.created_at.desc()).all()

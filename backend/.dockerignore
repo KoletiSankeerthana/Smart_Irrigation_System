@@ -1,0 +1,17 @@
+venv
+.venv
+__pycache__
+*/__pycache__
+*.pyc
+.pytest_cache
+tests
+backups
+mlruns
+*.db
+*.sqlite
+*.log
+.env
+.env.*
+!.env.example
+!.env.production.example
+infosys_project

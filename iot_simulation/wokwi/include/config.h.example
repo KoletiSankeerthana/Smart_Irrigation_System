@@ -1,0 +1,52 @@
+#ifndef KRISHIJAL_CONFIG_H
+#define KRISHIJAL_CONFIG_H
+
+// Copy this file to config.h and fill in your local device settings.
+// Keep config.h untracked (ignored by .gitignore) — never commit real keys.
+
+// Wi-Fi Credentials (Wokwi default open guest network or your local AP)
+#define WIFI_SSID "Wokwi-GUEST"
+#define WIFI_PASSWORD ""
+
+// KrishiJal FastAPI Backend REST Base & Endpoints
+#define KRISHIJAL_API_BASE_URL "http://host.wokwi.internal:8000"
+#define KRISHIJAL_TELEMETRY_URL KRISHIJAL_API_BASE_URL "/api/iot/telemetry"
+#define KRISHIJAL_COMMAND_POLL_URL KRISHIJAL_API_BASE_URL "/api/iot/commands/pending"
+#define KRISHIJAL_COMMAND_ACK_PREFIX KRISHIJAL_API_BASE_URL "/api/iot/commands/"
+#define KRISHIJAL_COMMAND_REPORT_URL KRISHIJAL_API_BASE_URL "/api/iot/commands/report"
+
+// Registered Device & Field Identity
+#define KRISHIJAL_DEVICE_ID "ESP32_KJ_001"
+
+// Replace with your registered PostgreSQL Field ID
+#define KRISHIJAL_FIELD_ID "YOUR_FIELD_ID_HERE"
+
+#define KRISHIJAL_SENSOR_TYPE "Capacitive Soil Moisture Probe"
+
+// Device API Key
+// Provision or rotate the key in KrishiJal (/soil-monitoring -> Rotate Key) and paste locally.
+#define KRISHIJAL_DEVICE_API_KEY "YOUR_DEVICE_API_KEY_HERE"
+
+// Telemetry, Command Poll & Fail-Safe Timeout Policy
+#define TELEMETRY_INTERVAL_MS 15000UL
+#define COMMAND_POLL_INTERVAL_MS 4000UL
+#define HTTP_TIMEOUT_MS 8000
+#define MAX_RETRY_ATTEMPTS 3
+#define RETRY_BASE_DELAY_MS 2000UL
+#define VALVE_FAILSAFE_MAX_MS 3600000UL
+
+// Hardware Pin Mapping (matches diagram.json)
+#define SOIL_MOISTURE_ADC_PIN 34
+#define DHT_DATA_PIN 15
+#define DHT_MODEL DHT22
+#define STATUS_LED_PIN 2
+#define VALVE_RELAY_PIN 26
+#define VALVE_LED_PIN 27
+
+// Soil Probe Calibration Endpoints
+// ESP32 ADC: 0-4095
+#define DRY_ADC_VALUE 3500
+#define WET_ADC_VALUE 1200
+#define ADC_SAMPLE_COUNT 10
+
+#endif

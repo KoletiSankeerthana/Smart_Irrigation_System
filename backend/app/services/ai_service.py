@@ -14,8 +14,9 @@ from app.models.farmer import Farmer
 from app.models.field import Field
 from app.models.sensor import SensorReading, Sensor
 from app.models.weather import WeatherData
+from app.models.irrigation import IrrigationHistory
 from app.models.chat import ChatMessage, generate_message_id
-from app.schemas.ai import AgronomicContextGrounding
+from app.schemas.ai import AgronomicContextGrounding, MLPredictionSummary
 from app.services.agronomy_knowledge import (
     detect_mentioned_crop,
     detect_mentioned_crops,
@@ -34,6 +35,8 @@ from app.services.agronomic_multilingual import (
     format_multilingual_field_comparison,
     format_multilingual_weather_query,
     format_multilingual_schedule,
+    format_multilingual_alerts_explanation,
+    format_multilingual_irrigation_history,
     translate_crop_name,
 )
 
@@ -46,9 +49,34 @@ logger = logging.getLogger("krishijal.ai")
 
 def classify_question_intent(message: str) -> str:
     """Classify the user's agricultural question into an actionable intent category.
-    Supports English, Telugu, and Hindi agricultural phrasing.
+    Supports English, Kannada, Hindi, and Telugu agricultural phrasing.
     """
     lower = message.lower().strip()
+
+    # 0. Alerts / Drought / Overwatering warning explanation
+    if any(q in lower for q in [
+        "drought alert", "why did i receive", "overwatering alert", "active alerts", "what alerts",
+        "show alerts", "my alerts", "warning alert", "critical alert",
+        # Kannada
+        "ಎಚ್ಚರಿಕೆ", "ಬರ ಎಚ್ಚರಿಕೆ", "ಅಲರ್ಟ್", "ಏಕೆ ಎಚ್ಚರಿಕೆ",
+        # Hindi
+        "सूखा अलर्ट", "अलर्ट क्यों", "सक्रिय अलर्ट", "चेतावनी",
+        # Telugu
+        "అలర్ట్", "హెచ్చరిక", "కరువు హెచ్చరిక",
+    ]):
+        return "ALERTS_QUERY"
+
+    # 0b. Irrigation History logs
+    if any(q in lower for q in [
+        "irrigation history", "past irrigation", "valve history", "last irrigated", "recent irrigation",
+        # Kannada
+        "ನೀರಾವರಿ ಇತಿಹಾಸ", "ಹಿಂದಿನ ನೀರಾವರಿ",
+        # Hindi
+        "सिंचाई इतिहास", "पिछली सिंचाई",
+        # Telugu
+        "నీటిపారుదల చరిత్ర",
+    ]):
+        return "IRRIGATION_HISTORY"
 
     # 1. Listing fields / Show registered farm fields
     if any(q in lower for q in [
@@ -57,12 +85,14 @@ def classify_question_intent(message: str) -> str:
         "how many fields", "fields in my dashboard", "all the fields", "all my fields",
         "display my fields", "display fields", "registered fields", "view my fields",
         "my registered fields", "what fields do i have", "my fields",
+        # Kannada
+        "ನನ್ನ ಜಮೀನು", "ಜಮೀನುಗಳ ಪಟ್ಟಿ", "ಎಲ್ಲಾ ಜಮೀನು", "ಎಷ್ಟು ಜಮೀನು",
         # Telugu
         "పొలాలు", "పొలాల", "జాబితా", "చూపించు", "నా పొలాలు", "ఎన్ని పొలాలు", "పొలాల వివరాలు",
         # Hindi
         "खेतों की सूची", "सभी खेत", "खेत दिखाओ", "खेतों की लिस्ट", "कितने खेत", "खेत की जानकारी", "मेरे सभी खेत", "खेतों के बारे में"
     ]) and not any(q in lower for q in [
-        "need irrigation", "irrigate", "water today", "నీరు", "నీళ్లు", "నీటిపారుదల", "సిరి", "सिंचाई", "पानी देना", "पानी चाहिए", "पानी की"
+        "need irrigation", "irrigate", "water today", "ನೀರು", "ನೀರಾವರಿ", "నీరు", "నీళ్లు", "నీటిపారుదల", "సిరి", "सिंचाई", "पानी देना", "पानी चाहिए", "पानी की"
     ]):
         return "LIST_FIELDS"
 
@@ -95,22 +125,26 @@ def classify_question_intent(message: str) -> str:
         "which of my fields", "needs water the most", "needs the most attention",
         "lowest soil moisture", "which field needs water", "compare my fields",
         "which field needs irrigation", "compare my", "compare rice and wheat",
-        "compare", "versus", "vs", "which field needs",
+        "compare", "versus", "vs", "which field needs", "attention first", "needs attention first",
+        # Kannada
+        "ಯಾವ ಜಮೀನಿಗೆ ಮೊದಲು", "ಮೊದಲು ಗಮನ", "ಹೆಚ್ಚು ನೀರು ಬೇಕು", "ಜಮೀನುಗಳನ್ನು ಹೋಲಿಸಿ",
         # Telugu
         "ఏ పొలానికి నీరు ఎక్కువ", "ఎక్కువ నీరు అవసరం", "శ్రద్ధ పెట్టాలి", "పొలాలను పోల్చండి", "పోల్చండి",
         # Hindi
-        "किस खेत को सबसे ज्यादा पानी", "सबसे ज्यादा पानी की जरूरत", "खेतों की तुलना करो", "तुलना करो", "किस खेत को पानी चाहिए"
+        "किस खेत को सबसे ज्यादा पानी", "सबसे ज्यादा पानी की जरूरत", "खेतों की तुलना करो", "तुलना करो", "किस खेत को पानी चाहिए", "पहले ध्यान"
     ]):
         return "FIELD_COMPARISON"
 
     # 5. Weather impact on irrigation
     if any(q in lower for q in [
         "rainfall affect", "rain affect", "weather affect",
-        "upcoming rain", "rain forecast", "how will rainfall",
+        "upcoming rain", "rain forecast", "how will rainfall", "upcoming rainfall",
+        # Kannada
+        "ಮಳೆ ಪರಿಣಾಮ", "ಮುಂಬರುವ ಮಳೆ", "ಮಳೆ ನೀರಾವರಿ",
         # Telugu
         "వర్ష ప్రభావం", "వర్షం పడితే నీరు", "వాతావరణ ప్రభావం",
         # Hindi
-        "बारिश का असर", "मौसम का असर", "बारिश का प्रभाव"
+        "बारिश का असर", "मौसम का असर", "बारिश का प्रभाव", "आने वाली बारिश"
     ]):
         return "WEATHER_IMPACT"
 
@@ -119,6 +153,8 @@ def classify_question_intent(message: str) -> str:
         "what is the weather", "current weather", "weather today", "weather forecast",
         "is it going to rain", "temperature today", "rain today", "humidity today",
         "weather report", "forecast today", "how is the weather", "will it rain",
+        # Kannada
+        "ಹವಾಮಾನ ಹೇಗಿದೆ", "ಇಂದು ಮಳೆ", "ತಾಪಮಾನ ಎಷ್ಟು", "ಹವಾಮಾನ ವರದಿ",
         # Telugu
         "వాతావరణం ఎలా ఉంది", "వర్షం పడుతుందా", "రేపు వర్షం", "ఉష్ణోగ్రత ఎంత", "వాతావరణ నివేదిక", "వర్షం సూచన",
         # Hindi
@@ -131,6 +167,8 @@ def classify_question_intent(message: str) -> str:
         "irrigation schedule", "watering schedule", "schedule today", "when should i irrigate",
         "next irrigation", "today's schedule", "irrigation plan", "scheduled irrigation",
         "when to irrigate", "when to water", "explain my irrigation schedule",
+        # Kannada
+        "ನೀರಾವರಿ ವೇಳಾಪಟ್ಟಿ", "ಯಾವಾಗ ನೀರು", "ಇಂದಿನ ವೇಳಾಪಟ್ಟಿ",
         # Telugu
         "నీటిపారుదల షెడ్యూల్", "ఎప్పుడు నీరు పెట్టాలి", "తదుపరి నీటిపారుదల", "నీరు పెట్టే సమయం", "షెడ్యూల్ వివరించండి",
         # Hindi
@@ -142,10 +180,13 @@ def classify_question_intent(message: str) -> str:
     if any(q in lower for q in [
         "how much water", "water consumption", "water usage", "water quantity today",
         "liters of water", "water consumed", "total water used", "water used today",
+        "water does my crop need",
+        # Kannada
+        "ಎಷ್ಟು ನೀರು", "ನೀರಿನ ಬಳಕೆ", "ಎಷ್ಟು ಲೀಟರ್ ನೀರು",
         # Telugu
         "ఎంత నీరు వాడాము", "నీటి వినియోగం", "ఎన్ని లీటర్ల నీరు",
         # Hindi
-        "कितना पानी इस्तेमाल हुआ", "पानी की खपत", "कितने लीटर पानी"
+        "कितना पानी इस्तेमाल हुआ", "पानी की खपत", "कितने लीटर पानी", "कितना पानी चाहिए"
     ]):
         return "WATER_CONSUMPTION"
 
@@ -204,12 +245,16 @@ def classify_question_intent(message: str) -> str:
     # 14. Soil moisture explanation
     if any(q in lower for q in [
         "explain my soil moisture", "explain soil moisture",
+        "soil moisture reading", "live soil moisture", "exact live soil moisture",
         "soil moisture readings", "what does moisture mean", "soil moisture in my",
         "moisture readings", "current moisture level", "what is my soil moisture level",
+        "soil moisture too low", "moisture too low",
+        # Kannada
+        "ಮಣ್ಣಿನ ತೇವಾಂಶ ಎಷ್ಟು", "ತೇವಾಂಶ ಕಡಿಮೆ", "ತೇವಾಂಶ ಮಟ್ಟ",
         # Telugu
         "నేల తేమ ఎంత", "తేమ శాతం", "తేమ స్థాయి", "నేలలో తేమ",
         # Hindi
-        "मिट्टी में नमी कितनी है", "नमी का स्तर", "मिट्टी की नमी", "नमी कितनी है"
+        "मिट्टी में नमी कितनी है", "नमी का स्तर", "मिट्टी की नमी", "नमी कितनी है", "नमी बहुत कम"
     ]):
         return "SOIL_MOISTURE_EXPLANATION"
 
@@ -218,6 +263,8 @@ def classify_question_intent(message: str) -> str:
         "need irrigation today", "need irrigation", "should i irrigate",
         "water today", "irrigate my", "irrigate today", "schedule irrigation",
         "need water today", "require irrigation", "should i water", "do i need to irrigate",
+        # Kannada
+        "ನೀರು ಹರಿಸಬೇಕೇ", "ನೀರಾವರಿ ಅಗತ್ಯವಿದೆಯೇ", "ನೀರು ಬೇಕೇ", "ಇಂದು ನೀರು",
         # Telugu
         "నీరు పెట్టాలా", "నీరు అవసరమా", "నీరు వేయాలా", "నీటిపారుదల అవసరమా", "నీరు కావాలా", "నీళ్లు పెట్టాలా", "నీరు ఇవ్వాలా", "నీరు పోయాలా", "నీటిపారుదల", "నీళ్లు కావాలా", "నీటి అవసరం",
         # Hindi
@@ -432,7 +479,14 @@ def retrieve_telemetry_and_history(db: Session, field: Field) -> Dict[str, Any]:
         .all()
     )
 
-    readings_7d = [r for r in recent_readings if r.reading_timestamp >= (now - timedelta(days=7))]
+    readings_7d = [
+        r for r in recent_readings
+        if r.reading_timestamp and (
+            r.reading_timestamp.replace(tzinfo=timezone.utc)
+            if r.reading_timestamp.tzinfo is None
+            else r.reading_timestamp
+        ) >= (now - timedelta(days=7))
+    ]
     if not readings_7d and recent_readings:
         readings_7d = recent_readings[:14]
 
@@ -444,22 +498,30 @@ def retrieve_telemetry_and_history(db: Session, field: Field) -> Dict[str, Any]:
         "trend_summary": "Stable" if readings_7d and abs(readings_7d[0].soil_moisture - readings_7d[-1].soil_moisture) < 4 else "Declining" if readings_7d and readings_7d[0].soil_moisture < readings_7d[-1].soil_moisture else "Fluctuating"
     }
 
-    # 3. Latest Weather Forecast
+    # 3. Latest Weather Forecast (strictly scoped to this field's records; never invent missing feed)
     latest_weather = (
         db.query(WeatherData)
         .filter(WeatherData.field_id == field.field_id)
-        .order_by(WeatherData.forecast_timestamp.desc())
+        .order_by(WeatherData.is_live.desc(), WeatherData.created_at.desc(), WeatherData.forecast_timestamp.desc())
         .first()
     )
-    if not latest_weather:
-        latest_weather = db.query(WeatherData).order_by(WeatherData.forecast_timestamp.desc()).first()
 
     # 4. Connected Sensor
     sensor = db.query(Sensor).filter(Sensor.field_id == field.field_id).first()
 
+    # 5. Recent Irrigation History
+    recent_irrigations = (
+        db.query(IrrigationHistory)
+        .filter(IrrigationHistory.field_id == field.field_id)
+        .order_by(IrrigationHistory.started_at.desc())
+        .limit(5)
+        .all()
+    )
+
     # Check Staleness of Sensor Data
-    staleness_note = "Live Reading (Fresh)"
-    is_stale = False
+    staleness_note = "No sensor reading recorded yet"
+    is_stale = latest_reading is None
+    sensor_status = sensor.sensor_status if sensor and sensor.sensor_status else ("Offline" if not latest_reading else "Online")
 
     if latest_reading and latest_reading.reading_timestamp:
         reading_dt = latest_reading.reading_timestamp
@@ -470,14 +532,17 @@ def retrieve_telemetry_and_history(db: Session, field: Field) -> Dict[str, Any]:
         if freshness_hours > 24:
             is_stale = True
             days = int(freshness_hours // 24)
-            staleness_note = f"Historical Reading (Recorded {days} day{'s' if days > 1 else ''} ago on {reading_dt.strftime('%d %b %Y, %H:%M')})"
+            staleness_note = f"Stale Historical Reading ({days} day{'s' if days > 1 else ''} ago on {reading_dt.strftime('%d %b %Y, %H:%M UTC')})"
         else:
-            staleness_note = f"Recent Reading (Recorded {int(freshness_hours)}h ago at {reading_dt.strftime('%H:%M')})"
+            is_stale = False
+            staleness_note = f"Live Reading ({int(freshness_hours)}h ago at {reading_dt.strftime('%H:%M UTC')})"
 
     return {
         "field": field,
         "latest_reading": latest_reading,
         "sensor": sensor,
+        "sensor_status": sensor_status,
+        "recent_irrigations": recent_irrigations,
         "history_stats": history_stats,
         "recent_readings": readings_7d,
         "latest_weather": latest_weather,
@@ -666,12 +731,44 @@ def generate_expert_agronomic_response(
     """Generates scientifically accurate, structured, and truthful agricultural answers in English, Telugu, or Hindi."""
 
     # -------------------------------------------------------------------------
+    # Intent: ALERTS_QUERY
+    # -------------------------------------------------------------------------
+    if intent == "ALERTS_QUERY":
+        from app.routes.alert_routes import evaluate_farmer_alerts
+        alert_res = evaluate_farmer_alerts(db=db, farmer_id=farmer.farmer_id, field_id=field.field_id if field else None)
+        fields_cnt = db.query(Field).filter(Field.farmer_id == farmer.farmer_id).count()
+        return format_multilingual_alerts_explanation(alert_res.get("alerts", []), fields_cnt, language)
+
+    # -------------------------------------------------------------------------
+    # Intent: IRRIGATION_HISTORY
+    # -------------------------------------------------------------------------
+    if intent == "IRRIGATION_HISTORY":
+        q = db.query(IrrigationHistory).filter(IrrigationHistory.farmer_id == farmer.farmer_id)
+        if field:
+            q = q.filter(IrrigationHistory.field_id == field.field_id)
+        rows = q.order_by(IrrigationHistory.started_at.desc()).limit(6).all()
+        events = [
+            {
+                "field_name": r.field_name or r.field_id,
+                "crop_name": r.crop_name or "Crop",
+                "status": r.status,
+                "water_volume_liters": float(r.water_volume_liters or 0.0),
+                "duration_minutes": int(r.duration_minutes or 0),
+                "started_at": r.started_at.strftime("%d %b %Y %H:%M") if r.started_at else "Unknown",
+            }
+            for r in rows
+        ]
+        return format_multilingual_irrigation_history(events, language)
+
+    # -------------------------------------------------------------------------
     # Intent: LIST_FIELDS
     # -------------------------------------------------------------------------
     if intent == "LIST_FIELDS":
         farmer_fields = db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all()
         if not farmer_fields:
-            if language == "te":
+            if language == "kn":
+                return "ನಿಮ್ಮ ಖಾತೆಯಲ್ಲಿ ಪ್ರಸ್ತುತ ಯಾವುದೇ ನೋಂದಾಯಿತ ಜಮೀನುಗಳಿಲ್ಲ. **ಜಮೀನು ನೋಂದಣಿ** ಟ್ಯಾಬ್‌ನಲ್ಲಿ ನಿಮ್ಮ ಜಮೀನುಗಳನ್ನು ಸೇರಿಸಿ."
+            elif language == "te":
                 return "మీ ఖాతాలో ప్రస్తుతం ఎటువంటి నమోదైన పొలాలు లేవు. మీరు **పొలం నమోదు (Field Registration)** ట్యాబ్‌లో మీ పొలాలను నమోదు చేసుకోవచ్చు."
             elif language == "hi":
                 return "आपके खाते में वर्तमान में कोई पंजीकृत खेत नहीं है। आप **खेत पंजीकरण (Field Registration)** टैब में अपने खेतों को पंजीकृत कर सकते हैं।"
@@ -773,16 +870,28 @@ def generate_expert_agronomic_response(
     if intent == "WEATHER_QUERY":
         w = None
         if field:
-            w = db.query(WeatherData).filter(WeatherData.field_id == field.field_id).order_by(WeatherData.forecast_timestamp.desc()).first()
+            w = (
+                db.query(WeatherData)
+                .filter(WeatherData.field_id == field.field_id)
+                .order_by(WeatherData.is_live.desc(), WeatherData.created_at.desc(), WeatherData.forecast_timestamp.desc())
+                .first()
+            )
         if not w:
-            w = db.query(WeatherData).order_by(WeatherData.forecast_timestamp.desc()).first()
+            w = (
+                db.query(WeatherData)
+                .order_by(WeatherData.is_live.desc(), WeatherData.created_at.desc(), WeatherData.forecast_timestamp.desc())
+                .first()
+            )
 
-        loc = farmer.district or "Dharwad, Karnataka"
-        temp = round(float(w.temperature), 1) if w else 28.5
-        humidity = round(float(w.humidity), 1) if w else 58.0
-        rain_prob = round(float(w.rainfall_probability), 1) if w else 15.0
-        wind = round(float(w.wind_speed), 1) if w else 8.5
-        cond = w.weather_condition if w else "Partly Cloudy"
+        if not w:
+            return "Live weather data has not been fetched for your field yet. Please open the Weather section or refresh weather for your field to retrieve live meteorological conditions."
+
+        loc = w.location_name or (f"{field.district}, {field.state}" if field else None) or f"{farmer.district or 'Field'}, {farmer.state or ''}".strip(", ")
+        temp = round(float(w.temperature), 1)
+        humidity = round(float(w.humidity), 1)
+        rain_prob = round(float(w.rainfall_probability), 1)
+        wind = round(float(w.wind_speed), 1)
+        cond = w.weather_condition
 
         return format_multilingual_weather_query(
             loc=loc,
@@ -800,7 +909,9 @@ def generate_expert_agronomic_response(
     if intent == "IRRIGATION_SCHEDULE":
         farmer_fields = db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all()
         if not farmer_fields:
-            if language == "te":
+            if language == "kn":
+                return "ವೇಳಾಪಟ್ಟಿ ರಚಿಸಲು ನಿಮ್ಮ ಖಾತೆಯಲ್ಲಿ ಜಮೀನುಗಳು ನೋಂದಾಯಿತವಾಗಿಲ್ಲ."
+            elif language == "te":
                 return "షెడ్యూల్ చేయడానికి మీ ఖాతాలో పొలాలు ఏవీ నమోదు కాలేదు."
             elif language == "hi":
                 return "शेड्यूल तैयार करने के लिए कोई खेत पंजीकृत नहीं है।"
@@ -810,12 +921,22 @@ def generate_expert_agronomic_response(
         for f in farmer_fields:
             lr = db.query(SensorReading).filter(SensorReading.field_id == f.field_id).order_by(SensorReading.reading_timestamp.desc()).first()
             min_thresh, _ = get_field_thresholds(f)
-            cur_sm = lr.soil_moisture if lr else 45.0
+            if not lr:
+                continue
+            cur_sm = float(lr.soil_moisture)
             crop = f.crop_type or "Crop"
             stage = f.growth_stage or "Vegetative"
             method = get_field_irrigation_method(f)
             needs_action = cur_sm < min_thresh
             vol = int((float(f.area_acres or 2.0) * 1200)) if needs_action else 0
+            try:
+                from app.ml.predict import predict_for_field
+                ml_res = predict_for_field(db, f.field_id, current_farmer=farmer, include_schedule=True)
+                if ml_res:
+                    needs_action = bool(ml_res.get("prediction") == 1)
+                    vol = int(ml_res.get("recommended_volume_liters") or vol)
+            except Exception:
+                pass
 
             schedule_items.append({
                 "field_name": f.field_name,
@@ -828,6 +949,13 @@ def generate_expert_agronomic_response(
                 "volume": vol,
             })
 
+        if not schedule_items:
+            if language == "kn":
+                return "ನೋಂದಾಯಿತ ಜಮೀನುಗಳಿಗೆ ಇನ್ನೂ ಸೆನ್ಸರ್ ತೇವಾಂಶ ರೀಡಿಂಗ್‌ಗಳು ದಾಖಲಾಗಿಲ್ಲ; ವೇಳಾಪಟ್ಟಿ ಲೆಕ್ಕಹಾಕಲು ಮೊದಲು ಸೆನ್ಸರ್ ಡೇಟಾ ಸೇರಿಸಿ."
+            if language == "hi":
+                return "पंजीकृत खेतों के लिए अभी तक सेंसर नमी रीडिंग दर्ज नहीं है; शेड्यूल तैयार करने के लिए पहले सेंसर डेटा जोड़ें।"
+            return "Registered fields do not have recorded soil moisture readings yet. Log or sync sensor telemetry to compute today's schedule."
+
         return format_multilingual_schedule(schedule_items, language)
 
     # -------------------------------------------------------------------------
@@ -835,16 +963,46 @@ def generate_expert_agronomic_response(
     # -------------------------------------------------------------------------
     if intent == "WATER_CONSUMPTION":
         farmer_fields = db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all()
-        total_today = sum(int(getattr(f, "water_quantity_today_liters", 0) or 0) for f in farmer_fields)
-        if total_today == 0:
-            total_today = 3850
+        now = datetime.now(timezone.utc)
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_start = now - timedelta(days=7)
 
+        all_events = (
+            db.query(IrrigationHistory)
+            .filter(IrrigationHistory.farmer_id == farmer.farmer_id)
+            .order_by(IrrigationHistory.started_at.desc())
+            .all()
+        )
+        total_today = sum(
+            float(ev.water_volume_liters or 0.0)
+            for ev in all_events
+            if ev.started_at and (ev.started_at.replace(tzinfo=timezone.utc) if ev.started_at.tzinfo is None else ev.started_at) >= today_start
+        )
+        total_7d = sum(
+            float(ev.water_volume_liters or 0.0)
+            for ev in all_events
+            if ev.started_at and (ev.started_at.replace(tzinfo=timezone.utc) if ev.started_at.tzinfo is None else ev.started_at) >= week_start
+        )
+
+        if language == "kn":
+            return (
+                f"### 💧 ಜಮೀನಿನ ನೀರಿನ ಬಳಕೆ ವರದಿ ({len(farmer_fields)} ಜಮೀನುಗಳು)\n\n"
+                f"- **ಇಂದು ಬಳಸಿದ ನೀರು:** **{total_today:,.0f} ಲೀಟರ್**\n"
+                f"- **ಕಳೆದ 7 ದಿನಗಳ ಒಟ್ಟು ಬಳಕೆ:** **{total_7d:,.0f} ಲೀಟರ್** ({len(all_events)} ದಾಖಲಿತ ಚಕ್ರಗಳು)\n\n"
+                + ("ಪ್ರಸ್ತುತ ಯಾವುದೇ ನೀರಾವರಿ ಪಂಪ್ ಚಕ್ರಗಳು ದಾಖಲಾಗಿಲ್ಲ." if not all_events else "ಎಲ್ಲಾ ಅಂಕಿಅಂಶಗಳು ನಿಮ್ಮ ನಿಜವಾದ ನೀರಾವರಿ ಇತಿಹಾಸದಿಂದ ಪಡೆಯಲಾಗಿದೆ.")
+            )
+        if language == "hi":
+            return (
+                f"### 💧 खेत की जल खपत रिपोर्ट ({len(farmer_fields)} खेत)\n\n"
+                f"- **आज उपयोग किया गया पानी:** **{total_today:,.0f} लीटर**\n"
+                f"- **पिछले 7 दिनों की कुल खपत:** **{total_7d:,.0f} लीटर** ({len(all_events)} दर्ज सिंचाई चक्र)\n\n"
+                + ("अभी तक कोई सिंचाई चक्र दर्ज नहीं हुआ है।" if not all_events else "यह विवरण आपके वास्तविक सिंचाई लॉग पर आधारित है।")
+            )
         return (
-            f"### 💧 Farm Water Consumption Summary\n\n"
-            f"- **Today's Total Water Delivered:** **{total_today:,} Liters** across {len(farmer_fields)} fields\n"
-            f"- **7-Day Rolling Consumption:** **24,600 Liters**\n"
-            f"- **Estimated Water Conserved:** **~35% (9,400 Liters)** saved compared to traditional flood irrigation by using sensor-triggered pulses.\n\n"
-            f"Your drip and micro-sprinkler systems operate with **90%+ distribution uniformity**, minimizing deep percolation loss."
+            f"### 💧 Farm Water Consumption Summary ({len(farmer_fields)} field(s))\n\n"
+            f"- **Today's Logged Water Applied:** **{total_today:,.0f} Liters**\n"
+            f"- **7-Day Logged Consumption:** **{total_7d:,.0f} Liters** across {len(all_events)} logged irrigation cycle(s)\n\n"
+            + ("No irrigation valve runs have been logged yet in your history." if not all_events else "All totals above come directly from your authenticated PostgreSQL irrigation history.")
         )
 
     # -------------------------------------------------------------------------
@@ -881,7 +1039,9 @@ def generate_expert_agronomic_response(
     if intent == "FIELD_COMPARISON":
         fields_to_compare = comparison_fields if comparison_fields and len(comparison_fields) >= 2 else db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all()
         if not fields_to_compare:
-            if language == "te":
+            if language == "kn":
+                return "ಹೋಲಿಕೆ ಮಾಡಲು ನಿಮ್ಮ ಖಾತೆಯಲ್ಲಿ ಯಾವುದೇ ಜಮೀನುಗಳಿಲ್ಲ."
+            elif language == "te":
                 return "పోల్చడానికి మీ ఖాతాలో పొలాలు ఏవీ నమోదు కాలేదు."
             elif language == "hi":
                 return "तुलना करने के लिए कोई खेत पंजीकृत नहीं है।"
@@ -891,11 +1051,14 @@ def generate_expert_agronomic_response(
         for f in fields_to_compare:
             lr = db.query(SensorReading).filter(SensorReading.field_id == f.field_id).order_by(SensorReading.reading_timestamp.desc()).first()
             sm = lr.soil_moisture if lr else None
+            min_t, max_t = get_field_thresholds(f)
             field_summaries.append({
                 "field_name": f.field_name,
                 "crop": f.crop_type,
                 "stage": f.growth_stage or "Vegetative",
                 "moisture": sm,
+                "min_thresh": min_t,
+                "max_thresh": max_t,
                 "soil": f.soil_type or "Loam",
             })
 
@@ -1059,7 +1222,9 @@ def generate_expert_agronomic_response(
     # Default Intent: IRRIGATION_RECOMMENDATION
     # -------------------------------------------------------------------------
     if not field or not telemetry:
-        if language == "te":
+        if language == "kn":
+            return "ನೀರಾವರಿ ಶಿಫಾರಸು ಪಡೆಯಲು ದಯವಿಟ್ಟು ಕೃಷಿಜಲದಲ್ಲಿ ಜಮೀನನ್ನು ನೋಂದಾಯಿಸಿ ಅಥವಾ ಆಯ್ಕೆಮಾಡಿ."
+        elif language == "te":
             return "నీటిపారుదల సిఫార్సు కోసం దయచేసి క్రిషిజాల్‌లో పొలాన్ని నమోదు చేసుకోండి లేదా ఎంచుకోండి."
         elif language == "hi":
             return "सिंचाई की सलाह के लिए कृपया कृषि-जल में खेत पंजीकृत करें या चुनें।"
@@ -1074,10 +1239,10 @@ def generate_expert_agronomic_response(
     sm = lr.soil_moisture if lr else None
     min_thresh, max_thresh = get_field_thresholds(field)
 
-    weather_cond = w.weather_condition if w else "Partly Cloudy"
-    temp = float(w.temperature) if w else 29.0
-    humidity = float(w.humidity) if w else 60.0
-    rain_prob = float(w.rainfall_probability) if w else 10.0
+    weather_cond = w.weather_condition if w else None
+    temp = float(w.temperature) if w else None
+    humidity = float(w.humidity) if w else None
+    rain_prob = float(w.rainfall_probability) if w else None
 
     base_rec = format_multilingual_irrigation_recommendation(
         field_name=field.field_name,
@@ -1092,6 +1257,8 @@ def generate_expert_agronomic_response(
         humidity=humidity,
         rain_probability=rain_prob,
         lang=language,
+        is_stale=bool(telemetry.get("is_stale")),
+        staleness_note=str(telemetry.get("staleness_note") or ""),
     )
 
     # Attach live ML Engine inference if model is available
@@ -1105,7 +1272,14 @@ def generate_expert_agronomic_response(
             vol_liters = ml_res.get("recommended_volume_liters", 0.0)
             sched = ml_res.get("optimized_schedule")
 
-            if language == "te":
+            if language == "kn":
+                decision_str = "ನೀರಾವರಿ ಅಗತ್ಯವಿದೆ" if pred_req else "ನೀರಾವರಿ ಅಗತ್ಯವಿಲ್ಲ"
+                ml_note = f"\n\n🤖 **ML ಮಾದರಿ ಮುನ್ಸೂಚನೆ ({model_name} • ವಿಶ್ವಾಸ: {conf}%):** {decision_str}."
+                if pred_req and vol_liters > 0:
+                    ml_note += f" ಶಿಫಾರಸು ನೀರಿನ ಪ್ರಮಾಣ: **~{vol_liters:,.0f} ಲೀಟರ್**."
+                if sched and sched.get("time_window"):
+                    ml_note += f" ಸೂಕ್ತ ಸಮಯ: **{sched.get('time_window')}**."
+            elif language == "te":
                 decision_str = "నీటిపారుదల అవసరం" if pred_req else "నీటిపారుదల అవసరం లేదు"
                 ml_note = f"\n\n🤖 **క్రిషిజాల్ ML ప్రిడిక్షన్ ({model_name} • ఖచ్చితత్వం: {conf}%):** {decision_str}."
                 if pred_req and vol_liters > 0:
@@ -1121,7 +1295,7 @@ def generate_expert_agronomic_response(
                     ml_note += f" अनुशंसित समय: **{sched.get('time_window')}**."
             else:
                 decision_str = "Irrigation Required" if pred_req else "No Irrigation Required"
-                ml_note = f"\n\n🤖 **KrishiJal ML Model Prediction ({model_name} • Confidence: {conf}%):** {decision_str}."
+                ml_note = f"\n\n🤖 **ML Model Prediction ({model_name} • Confidence: {conf}%):** {decision_str}."
                 if pred_req and vol_liters > 0:
                     ml_note += f" Recommended Water Volume: **~{vol_liters:,.0f} Liters**."
                 if sched and sched.get("time_window"):
@@ -1129,7 +1303,7 @@ def generate_expert_agronomic_response(
 
             return base_rec + ml_note
     except Exception as e:
-        logger.warning(f"ML grounding in AI Assistant optional fallback: {e}")
+        logger.warning(f"ML grounding in AI Assistant optional fallback: {type(e).__name__}")
 
     return base_rec
 
@@ -1182,6 +1356,89 @@ def _call_ollama_llm(prompt: str, system_prompt: str) -> Optional[str]:
     return None
 
 
+def _ensure_deterministic_telemetry_warnings(
+    response_content: str,
+    target_field: Optional[Field],
+    telemetry: Optional[Dict[str, Any]],
+    ml_summary: Optional[MLPredictionSummary],
+    intent: str,
+    lang: str,
+    active_alerts_summary: Optional[List[str]] = None,
+    user_message: str = "",
+) -> str:
+    """Deterministically enforce field-scoped stale/missing sensor warnings and ML separation
+    regardless of which LLM backend (Sarvam AI, Ollama, or deterministic engine) generated prose.
+    Never invents sensor readings or timestamps.
+    """
+    if not target_field or not telemetry:
+        return response_content
+
+    text = (response_content or "").strip()
+    is_stale = bool(telemetry.get("is_stale"))
+    latest_reading = telemetry.get("latest_reading")
+    staleness_note = str(telemetry.get("staleness_note") or "").strip()
+
+    if is_stale and latest_reading is not None:
+        if "Stale Sensor Warning" not in text:
+            if lang == "kn":
+                banner = f"⚠️ **ಗಮನಿಸಿ (ಹಳೆಯ ಸೆನ್ಸರ್ ಡೇಟಾ • Stale Sensor Warning):** {target_field.field_name} — {staleness_note}. ಇದು ನೇರ ಮಾಹಿತಿಯಲ್ಲ."
+            elif lang == "hi":
+                banner = f"⚠️ **सूचना (पुराना सेंसर डेटा • Stale Sensor Warning):** {target_field.field_name} — {staleness_note}। यह लाइव रीडिंग नहीं है।"
+            elif lang == "te":
+                banner = f"⚠️ **గమనిక (పాత సెన్సార్ డೇటా • Stale Sensor Warning):** {target_field.field_name} — {staleness_note}."
+            else:
+                banner = f"⚠️ **Stale Sensor Warning:** {target_field.field_name} — {staleness_note}. This is not a live reading."
+            text = f"{banner}\n\n{text}"
+    elif latest_reading is None:
+        has_missing_sensor_notice = any(
+            marker in text
+            for marker in (
+                "No live sensor",
+                "Sensor Telemetry Unavailable",
+                "Unavailable",
+                "कोई लाइव सेंसर",
+                "ಸೆನ್ಸರ್ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ",
+                "లైవ్ సెన్సార్",
+            )
+        )
+        if not has_missing_sensor_notice:
+            if lang == "kn":
+                banner = f"⚠️ **ಸೆನ್ಸರ್ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ (Unavailable):** {target_field.field_name} ಜಮೀನಿಗೆ ಯಾವುದೇ ನೇರ ಸೆನ್ಸರ್ ರೀಡಿಂಗ್ ದಾಖಲಾಗಿಲ್ಲ."
+            elif lang == "hi":
+                banner = f"⚠️ **सेंसर डेटा उपलब्ध नहीं (Unavailable):** {target_field.field_name} के लिए कोई लाइव सेंसर रीडिंग दर्ज नहीं है।"
+            elif lang == "te":
+                banner = f"⚠️ **సెన్సార్ సమాచారం అందుబాటులో లేదు (Unavailable):** {target_field.field_name} కోసం లైవ్ సెన్సార్ రీడింగ్ నమోదు కాలేదు."
+            else:
+                banner = f"⚠️ **Stale Sensor Warning:** No live sensor readings are recorded yet for {target_field.field_name} (telemetry Unavailable)."
+            text = f"{banner}\n\n{text}"
+
+    if active_alerts_summary and (
+        intent == "ALERTS_QUERY"
+        or "alert" in user_message.lower()
+        or "drought" in user_message.lower()
+    ):
+        if lang == "en" and "CRITICAL" not in text and "Threshold" not in text:
+            min_t, max_t = get_field_thresholds(target_field)
+            alerts_line = "; ".join(active_alerts_summary[:3])
+            text = (
+                f"{text}\n\n🚨 **Active Field Alerts ({target_field.field_name} • "
+                f"Threshold {min_t:.0f}%–{max_t:.0f}%):** {alerts_line}."
+            )
+
+    if ml_summary is not None and intent == "IRRIGATION_RECOMMENDATION":
+        if lang == "en" and "ML Model Prediction" not in text:
+            decision_str = "Irrigation Required" if ml_summary.requires_irrigation else "No Irrigation Required"
+            ml_note = (
+                f"\n\n🤖 **ML Model Prediction ({ml_summary.model_used} • Confidence: {ml_summary.confidence_pct}%):** "
+                f"{decision_str}."
+            )
+            if ml_summary.requires_irrigation and ml_summary.recommended_volume_liters > 0:
+                ml_note += f" Recommended Water Volume: **~{ml_summary.recommended_volume_liters:,.0f} Liters**."
+            text = f"{text}{ml_note}"
+
+    return text
+
+
 # ============================================================================
 # Main Entry Point: process_farmer_ai_query
 # ============================================================================
@@ -1194,21 +1451,29 @@ def process_farmer_ai_query(
     session_id: str = "default",
     preferred_language: Optional[str] = "auto",
 ) -> Tuple[ChatMessage, AgronomicContextGrounding, str, str]:
-    """Complete intelligent RAG pipeline with multilingual Indian language support:
-    1. Language detection (Telugu 'te', Hindi 'hi', or English 'en')
-    2. Intent classification (multilingual)
-    3. Explicit crop & field resolution
-    4. Live PostgreSQL telemetry & historical stats retrieval
-    5. Structured prompt composition with anti-hallucination constraints
-    6. Local Ollama LLM generation or Agronomic Rule Engine response
-    7. Database chat persistence
+    """Complete intelligent RAG pipeline with multilingual Indian language support (en, hi, kn, te):
+    1. Language detection
+    2. Intent classification
+    3. Explicit crop & field resolution scoped to authenticated farmer
+    4. Live PostgreSQL telemetry, staleness, weather, active alerts, irrigation history, and ML predictions
+    5. Distinct ML Prediction vs AI Explanation generation (Sarvam AI -> Ollama fallback -> Agronomic Engine)
+    6. Database chat persistence
     """
+    from app.routes.alert_routes import evaluate_farmer_alerts
+    from app.services.sarvam_service import (
+        generate_sarvam_chat_completion,
+        is_sarvam_configured,
+        SarvamServiceError,
+    )
+
     detected_lang = detect_message_language(message, preferred_language)
     intent = classify_question_intent(message)
     target_field, resolution_note, comparison_fields = resolve_target_field(farmer, message, field_id, db)
 
     grounding = AgronomicContextGrounding()
     telemetry = None
+    ml_summary: Optional[MLPredictionSummary] = None
+    ml_model_name: Optional[str] = None
 
     if comparison_fields and intent in ("FIELD_COMPARISON", "IRRIGATION_RECOMMENDATION"):
         intent = "FIELD_COMPARISON"
@@ -1220,6 +1485,8 @@ def process_farmer_ai_query(
         "WEATHER_QUERY",
         "IRRIGATION_SCHEDULE",
         "WATER_CONSUMPTION",
+        "IRRIGATION_HISTORY",
+        "ALERTS_QUERY",
         "GENERAL_AGRONOMY",
         "WATER_CONSERVATION",
         "SENSOR_TROUBLESHOOTING",
@@ -1262,25 +1529,69 @@ def process_farmer_ai_query(
         grounding.crop_type = target_field.crop_type
         grounding.growth_stage = target_field.growth_stage
         grounding.soil_type = target_field.soil_type
+        grounding.sensor_status = telemetry.get("sensor_status")
+        grounding.is_stale = bool(telemetry.get("is_stale"))
+        grounding.staleness_note = telemetry.get("staleness_note")
 
         lr = telemetry.get("latest_reading")
+        min_thr, max_thr = get_field_thresholds(target_field)
         if lr:
             grounding.latest_soil_moisture = round(float(lr.soil_moisture), 1)
+            if lr.reading_timestamp:
+                grounding.reading_timestamp = lr.reading_timestamp.isoformat()
             sm = grounding.latest_soil_moisture
-            if sm < 28.0:
-                grounding.moisture_status = "Critically Low / Deficit"
-            elif sm < 40.0:
-                grounding.moisture_status = "Moderate / Sub-optimal"
-            elif sm <= 65.0:
-                grounding.moisture_status = "Optimal Field Capacity"
+            if sm < min_thr:
+                grounding.moisture_status = "Critically Low / Below Threshold"
+            elif sm < min_thr + 8.0:
+                grounding.moisture_status = "Warning / Approaching Threshold"
+            elif sm <= max_thr:
+                grounding.moisture_status = "Optimal / Healthy"
             else:
-                grounding.moisture_status = "Saturated / Elevated"
+                grounding.moisture_status = "Excess / Saturated"
 
         w = telemetry.get("latest_weather")
         if w:
             grounding.air_temperature = round(float(w.temperature), 1)
             grounding.humidity = round(float(w.humidity), 1)
             grounding.weather_condition = w.weather_condition
+
+        recent_irrs = telemetry.get("recent_irrigations") or []
+        grounding.recent_irrigation_count = len(recent_irrs)
+        if recent_irrs and recent_irrs[0].started_at:
+            grounding.last_irrigation_at = recent_irrs[0].started_at.isoformat()
+
+        # Run real ML prediction service for target field
+        try:
+            from app.ml.predict import predict_for_field
+            ml_res = predict_for_field(db, target_field.field_id, current_farmer=farmer, include_schedule=True)
+            if ml_res:
+                ml_model_name = ml_res.get("model_used", "RandomForest")
+                ml_summary = MLPredictionSummary(
+                    field_id=target_field.field_id,
+                    field_name=target_field.field_name,
+                    crop_type=target_field.crop_type,
+                    requires_irrigation=bool(ml_res.get("prediction") == 1),
+                    recommended_volume_liters=round(float(ml_res.get("recommended_volume_liters") or 0.0), 1),
+                    confidence_pct=round(float(ml_res.get("confidence_pct") or 0.0), 1),
+                    model_used=ml_model_name,
+                    recommended_start_time=ml_res.get("recommended_start_time"),
+                )
+                grounding.ml_prediction = ml_summary
+        except Exception as e:
+            logger.warning(f"ML summary unavailable: {type(e).__name__}")
+
+    # Evaluate active alerts strictly scoped to authenticated farmer
+    alert_eval = evaluate_farmer_alerts(
+        db=db,
+        farmer_id=farmer.farmer_id,
+        field_id=target_field.field_id if target_field else None,
+    )
+    active_alerts = alert_eval.get("alerts", [])
+    grounding.active_alerts_count = len(active_alerts)
+    grounding.active_alerts_summary = [
+        f"[{a.get('severity', 'info').upper()}] {a.get('title', '')}"
+        for a in active_alerts[:5]
+    ]
 
     # Persist user message to chat history
     user_msg = ChatMessage(
@@ -1304,34 +1615,65 @@ def process_farmer_ai_query(
         "5. Follow the specified bold label formatting precisely without adding unnecessary sections."
     )
 
-    # Detailed Context Prompt
+    # Detailed Context Prompt (Strictly grounded in DB, ML predictions, alerts, and history)
     field_info_block = ""
-    if intent == "FIELD_COMPARISON":
-        fields_to_scan = comparison_fields if comparison_fields and len(comparison_fields) >= 2 else db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all()
+    if intent == "FIELD_COMPARISON" or not target_field:
+        fields_to_scan = comparison_fields if (intent == "FIELD_COMPARISON" and comparison_fields and len(comparison_fields) >= 2) else db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all()
         field_lines = []
         for f in fields_to_scan:
             lr = db.query(SensorReading).filter(SensorReading.field_id == f.field_id).order_by(SensorReading.reading_timestamp.desc()).first()
-            sm_val = f"{lr.soil_moisture}%" if lr else "No sensor data"
-            field_lines.append(f"- Field: {f.field_name} (Crop: {f.crop_type}, Stage: {f.growth_stage}, Moisture: {sm_val}, Soil: {f.soil_type})")
-        field_info_block = "REGISTERED FARMER FIELDS FOR COMPARISON:\n" + "\n".join(field_lines) + "\n\n"
-    elif target_field and telemetry:
+            min_t, max_t = get_field_thresholds(f)
+            sm_val = f"{lr.soil_moisture}%" if lr else "No sensor data recorded"
+            field_lines.append(f"- Field: {f.field_name} (Crop: {f.crop_type}, Stage: {f.growth_stage}, Moisture: {sm_val}, Thresholds: {min_t:.0f}-{max_t:.0f}%, Soil: {f.soil_type})")
+        alerts_txt = "\n".join(grounding.active_alerts_summary) if grounding.active_alerts_summary else "None"
+        field_info_block = (
+            "REGISTERED FARMER FIELDS:\n" + ("\n".join(field_lines) if field_lines else "- None registered yet")
+            + f"\n\nACTIVE ALERTS:\n{alerts_txt}\n\n"
+        )
+    if target_field and telemetry:
         lr = telemetry.get("latest_reading")
         w = telemetry.get("latest_weather")
-        sm_text = f"{lr.soil_moisture}% (recorded {telemetry['staleness_note']})" if lr else "No sensor readings available"
-        w_text = f"{w.weather_condition}, {w.temperature}°C, {w.humidity}% humidity, {w.rainfall_probability}% rain probability" if w else "29°C, Partly Cloudy, 15% rain"
+        min_t, max_t = get_field_thresholds(target_field)
+        sm_text = f"{lr.soil_moisture}% ({telemetry['staleness_note']})" if lr else "No sensor readings available"
+        w_text = (
+            f"{w.weather_condition}, {w.temperature}°C, {w.humidity}% humidity, {w.rainfall_probability}% rain probability (Live={bool(w.is_live)})"
+            if w
+            else "Weather forecast currently unavailable"
+        )
+        alerts_txt = "; ".join(grounding.active_alerts_summary) if grounding.active_alerts_summary else "None"
+        hist_irrs = telemetry.get("recent_irrigations") or []
+        hist_txt = (
+            "; ".join(
+                f"{ev.status} {f'{ev.water_volume_liters:.0f}L' if ev.water_volume_liters is not None else 'unmetered volume'} "
+                f"({ev.started_at.strftime('%d %b %H:%M') if ev.started_at else ''})"
+                for ev in hist_irrs[:3]
+            )
+            if hist_irrs
+            else "No logged irrigation cycles yet"
+        )
+        ml_txt = (
+            f"ML Model ({ml_summary.model_used}): requires_irrigation={ml_summary.requires_irrigation}, "
+            f"recommended_volume={ml_summary.recommended_volume_liters}L, confidence={ml_summary.confidence_pct}%, "
+            f"recommended_window={ml_summary.recommended_start_time}"
+            if ml_summary
+            else "ML prediction unavailable"
+        )
 
         field_info_block = (
-            f"REAL-TIME FARM TELEMETRY:\n"
-            f"- Farmer Name: {farmer.farmer_name}\n"
+            f"VERIFIED FARM CONTEXT:\n"
+            f"- Farmer Location: {farmer.district or ''}, {farmer.state or ''}\n"
             f"- Target Field: {target_field.field_name} (ID: {target_field.field_id})\n"
             f"- Crop: {target_field.crop_type} (Variety: {target_field.crop_variety or 'Local'}, Stage: {target_field.growth_stage})\n"
-            f"- Soil Type: {target_field.soil_type}\n"
+            f"- Soil Type: {target_field.soil_type}, Thresholds: {min_t:.0f}%-{max_t:.0f}%\n"
+            f"- Sensor Status: {telemetry.get('sensor_status')}\n"
             f"- Latest Soil Moisture: {sm_text}\n"
-            f"- Forecast Weather: {w_text}\n"
+            f"- Weather Forecast: {w_text}\n"
+            f"- Active Alerts: {alerts_txt}\n"
+            f"- Recent Irrigation History: {hist_txt}\n"
+            f"- {ml_txt}\n"
             f"- 7-Day Readings Count: {telemetry['history_stats']['count']}, Avg Moisture: {telemetry['history_stats']['avg_moisture']}%, Min: {telemetry['history_stats']['min_moisture']}%, Max: {telemetry['history_stats']['max_moisture']}%\n"
+            f"STRICT RULE: Never invent missing/stale sensor readings or weather. Explicitly tell the farmer if readings are missing or stale. Clearly separate the 'ML Model Prediction' facts from your 'AI Agronomic Explanation'.\n"
         )
-    else:
-        field_info_block = "REAL-TIME FARM TELEMETRY: No specific field context.\n"
 
     # Format Instruction by Intent
     if intent == "IRRIGATION_RECOMMENDATION":
@@ -1401,13 +1743,24 @@ def process_farmer_ai_query(
     model_label = "KrishiJal Agronomic Expert Engine (Telemetry Grounded)"
     response_content = None
 
-    # High-Performance Fast Path:
-    # Agronomic queries grounded in IoT telemetry (irrigation recommendation, moisture status,
-    # field comparison, weather impact, sensor diagnostic, water conservation) execute instantly
-    # (< 50ms) via the expert agronomic engine with zero hallucination and mathematically exact thresholds.
+    # 1. Try Sarvam AI Chat Completions (sarvam-105b) when SARVAM_API_KEY is configured
+    if is_sarvam_configured():
+        try:
+            response_content = generate_sarvam_chat_completion(
+                system_prompt=system_prompt,
+                context_prompt=context_prompt,
+                target_lang=detected_lang,
+            )
+            model_label = f"Sarvam AI {settings.SARVAM_CHAT_MODEL}"
+            grounding.explanation_provider = model_label
+        except SarvamServiceError as exc:
+            logger.warning("Sarvam Chat fallback triggered (%s): falling back cleanly", type(exc).__name__)
+            response_content = None
+
+    # 2. Fast deterministic agronomic engine or Ollama Llama 3.2 3B fallback
     use_fast_engine = getattr(settings, "AI_FAST_MODE", True)
 
-    if use_fast_engine or intent not in ("GENERAL_AGRONOMY", "UNKNOWN"):
+    if not response_content and (use_fast_engine or intent not in ("GENERAL_AGRONOMY", "UNKNOWN")):
         response_content = generate_expert_agronomic_response(
             intent=intent,
             farmer=farmer,
@@ -1419,16 +1772,25 @@ def process_farmer_ai_query(
             language=detected_lang,
         )
         model_label = "KrishiJal Agronomic Expert Engine (Telemetry Grounded)"
+        grounding.explanation_provider = model_label
 
-    # If general inquiry and fast engine didn't generate response, attempt fast Ollama with capped timeout
     if not response_content and check_ollama_status():
-        lang_note = "Respond entirely in Telugu (తెలుగు)." if detected_lang == "te" else "Respond entirely in Hindi (हिन्दी)." if detected_lang == "hi" else "Respond in English."
+        lang_note = (
+            "Respond entirely in Kannada (ಕನ್ನಡ)."
+            if detected_lang == "kn"
+            else "Respond entirely in Telugu (తెలుగు)."
+            if detected_lang == "te"
+            else "Respond entirely in Hindi (हिन्दी)."
+            if detected_lang == "hi"
+            else "Respond in English."
+        )
         sys_p = f"{system_prompt}\nLANGUAGE INSTRUCTION: {lang_note}"
         response_content = _call_ollama_llm(context_prompt, sys_p)
         if response_content:
-            model_label = f"Ollama {settings.OLLAMA_MODEL} (Pretrained open-weights)"
+            model_label = f"Ollama {settings.OLLAMA_MODEL} (Fallback LLM)"
+            grounding.explanation_provider = model_label
 
-    # Final fallback to expert agronomic engine
+    # 3. Final guaranteed zero-hallucination fallback
     if not response_content:
         response_content = generate_expert_agronomic_response(
             intent=intent,
@@ -1441,15 +1803,28 @@ def process_farmer_ai_query(
             language=detected_lang,
         )
         model_label = "KrishiJal Agronomic Expert Engine (Telemetry Grounded)"
+        grounding.explanation_provider = model_label
 
-    # Persist assistant response
+    # 4. Deterministically enforce field-scoped stale/missing sensor warnings & ML header
+    response_content = _ensure_deterministic_telemetry_warnings(
+        response_content=response_content,
+        target_field=target_field,
+        telemetry=telemetry,
+        ml_summary=ml_summary,
+        intent=intent,
+        lang=detected_lang,
+        active_alerts_summary=grounding.active_alerts_summary,
+        user_message=message,
+    )
+
+    # Persist assistant response (log only non-PII summary)
     assistant_msg = ChatMessage(
         farmer_id=farmer.farmer_id,
         session_id=session_id,
         role="assistant",
         content=response_content,
         model_used=model_label,
-        context_summary=f"intent={intent}, lang={detected_lang}, field={grounding.field_name}, moisture={grounding.latest_soil_moisture}%",
+        context_summary=f"intent={intent}, lang={detected_lang}, field_id={grounding.field_id}, ml={ml_model_name}",
     )
     db.add(assistant_msg)
     db.commit()

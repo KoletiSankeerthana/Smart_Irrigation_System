@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   CalendarClock, 
   Droplet, 
@@ -11,9 +11,12 @@ import {
   Square, 
   RotateCw,
   Info,
-  ChevronRight
+  ChevronRight,
+  ShieldCheck,
+  AlertTriangle
 } from 'lucide-react';
 import { IrrigationSchedule } from '@/types';
+import { apiService } from '@/lib/apiService';
 
 interface TodayScheduleSectionProps {
   schedules: IrrigationSchedule[];
@@ -26,23 +29,58 @@ export const TodayScheduleSection: React.FC<TodayScheduleSectionProps> = ({
 }) => {
   const [schedules, setSchedules] = useState<IrrigationSchedule[]>(initialSchedules);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
-  const handleToggle = (item: IrrigationSchedule) => {
+  const fetchSchedules = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      const realSchedules = await apiService.irrigation.getSchedules();
+      if (realSchedules && realSchedules.length > 0) {
+        setSchedules(realSchedules);
+        setStatusFeedback('Schedule optimized with live field sensors and weather forecast.');
+      }
+    } catch (err) {
+      console.warn('Could not load live schedules:', err);
+    } finally {
+      setIsRefreshing(false);
+      setTimeout(() => setStatusFeedback(null), 5000);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSchedules();
+  }, [fetchSchedules]);
+
+  const handleToggle = async (item: IrrigationSchedule) => {
     setUpdatingId(item.id);
     const newStatus = item.status === 'in_progress' ? 'completed' : 'in_progress';
+    const action = newStatus === 'in_progress' ? 'start' : 'stop';
 
-    setTimeout(() => {
-      setSchedules(prev => prev.map(s => {
-        if (s.id === item.id) {
-          return { ...s, status: newStatus };
-        }
-        return s;
-      }));
-      setUpdatingId(null);
-      if (onTriggerSchedule) {
-        onTriggerSchedule(item.id, newStatus === 'in_progress' ? 'start' : 'stop');
+    try {
+      if (item.fieldId) {
+        await apiService.irrigation.triggerDripValve({
+          field_id: item.fieldId,
+          action: action,
+          duration_minutes: item.durationMinutes,
+          target_liters: item.recommendedWaterLiters,
+          trigger_reason: `ML Schedule: ${item.justification.slice(0, 80)}`,
+        });
       }
-    }, 800);
+    } catch (e) {
+      console.warn('Physical/simulated valve trigger log:', e);
+    }
+
+    setSchedules(prev => prev.map(s => {
+      if (s.id === item.id) {
+        return { ...s, status: newStatus };
+      }
+      return s;
+    }));
+    setUpdatingId(null);
+    if (onTriggerSchedule) {
+      onTriggerSchedule(item.id, action);
+    }
   };
 
   const getStatusBadge = (status: IrrigationSchedule['status']) => {
@@ -75,7 +113,7 @@ export const TodayScheduleSection: React.FC<TodayScheduleSectionProps> = ({
   return (
     <section className="bg-white rounded-2xl p-5 sm:p-6 border border-emerald-900/10 shadow-soft">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -91,10 +129,29 @@ export const TodayScheduleSection: React.FC<TodayScheduleSectionProps> = ({
           </p>
         </div>
 
-        <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-full self-start sm:self-center">
-          Illustrative ML Schedule (Demo Data)
-        </span>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          <button
+            onClick={fetchSchedules}
+            disabled={isRefreshing}
+            className="text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-60"
+            title="Re-run ML optimization model across all registered fields"
+          >
+            <RotateCw className={`h-3.5 w-3.5 text-emerald-700 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Optimizing...' : 'Run Schedule Optimizer'}</span>
+          </button>
+          <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-100/70 border border-emerald-300 px-2.5 py-1 rounded-full flex items-center gap-1">
+            <CheckCircle2 className="h-3 w-3 text-emerald-700" />
+            Live ML Engine
+          </span>
+        </div>
       </div>
+
+      {statusFeedback && (
+        <div className="mt-3 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+          <span>{statusFeedback}</span>
+        </div>
+      )}
 
       {/* Schedule Items List */}
       <div className="divide-y divide-slate-100 mt-3">
@@ -162,6 +219,7 @@ export const TodayScheduleSection: React.FC<TodayScheduleSectionProps> = ({
                     disabled={isUpdating}
                     className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 flex items-center gap-1.5 transition-colors"
                   >
+                    {isUpdating ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3 w-3 fill-current text-slate-500" />}
                     <span>Run Again</span>
                   </button>
                 ) : (

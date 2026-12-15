@@ -18,10 +18,15 @@ import {
   X,
   Languages,
   Bot,
-  Sparkles
+  Sparkles,
+  Download,
+  Smartphone,
+  Cpu
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
-import { TRANSLATIONS } from '@/lib/translations';
+import { useTranslation } from '@/lib/languageContext';
+import { usePwa } from '@/components/pwa/PwaProvider';
+import { SUPPORTED_LANGUAGES } from '@/lib/i18n';
 import { LanguageCode } from '@/types';
 
 interface SidebarProps {
@@ -32,8 +37,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const pathname = usePathname();
   const { user, logout, updateLanguage } = useAuth();
-  const lang: LanguageCode = user?.preferredLanguage || 'en';
-  const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
+  const { isStandalone, canInstall, promptInstall, openInstallGuide } = usePwa();
+  const { lang, t, setLanguage } = useTranslation();
 
   const navItems = [
     { label: t.dashboard, href: '/dashboard', icon: LayoutDashboard },
@@ -41,12 +46,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     { label: t.soilMonitoring, href: '/soil-monitoring', icon: Activity },
     { label: t.weather, href: '/weather', icon: CloudSun },
     { label: t.irrigationSchedule, href: '/irrigation-schedule', icon: CalendarClock },
-    { label: t.alerts, href: '/alerts', icon: Bell, badge: '3' },
+    { label: t.alerts, href: '/alerts', icon: Bell },
+    { label: t.systemMonitoring, href: '/system-monitoring', icon: Cpu },
     { label: t.history, href: '/history', icon: History },
     { label: t.reports, href: '/reports', icon: BarChart3 },
     { label: t.aiAssistant, href: '/ai-assistant', icon: Bot, badge: 'AI' },
     { label: t.settings, href: '/settings', icon: Settings },
   ];
+
+  const handleSelectLanguage = (code: LanguageCode) => {
+    setLanguage(code);
+    updateLanguage(code);
+  };
 
   return (
     <>
@@ -72,10 +83,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-lg text-white tracking-tight">KrishiJal</span>
+                <span className="font-bold text-lg text-white tracking-tight">{t.appShortName}</span>
                 <span className="text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-1.5 py-0.5 rounded">AI</span>
               </div>
-              <p className="text-[11px] text-emerald-300/80 font-medium tracking-wide">Smart Irrigation System</p>
+              <p className="text-[11px] text-emerald-300/80 font-medium tracking-wide line-clamp-1">{t.appTagline}</p>
             </div>
           </Link>
 
@@ -95,8 +106,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               {user?.fullName ? user.fullName.charAt(0).toUpperCase() : 'F'}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-emerald-300/90 font-medium">Farmer Profile</p>
-              <p className="text-sm font-semibold text-white truncate">{user?.fullName || 'Rajesh Patel'}</p>
+              <p className="text-xs text-emerald-300/90 font-medium">{t.nav.farmerProfile}</p>
+              <p className="text-sm font-semibold text-white truncate">{user?.fullName || t.nav.farmerRole}</p>
               <p className="text-[11px] text-emerald-300/70 truncate">{user?.district || 'Dharwad'}, {user?.state || 'Karnataka'}</p>
             </div>
           </div>
@@ -105,7 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         {/* Navigation Items */}
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
           <div className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-emerald-400/80 uppercase">
-            Menu Navigation
+            {t.nav.menuTitle}
           </div>
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -137,45 +148,52 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           })}
         </div>
 
-        {/* Language Selection (Sarvam AI Ready) */}
+        {/* Language Selection (EN / HI / KN) */}
         <div className="p-3 mx-3 mb-2 bg-emerald-950/60 rounded-xl border border-emerald-800/40">
           <div className="flex items-center gap-2 mb-2 text-xs font-medium text-emerald-300">
             <Languages className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Language / ಭಾಷೆ / भाषा</span>
+            <span>{t.nav.languageLabel}</span>
           </div>
           <div className="grid grid-cols-3 gap-1">
-            <button
-              onClick={() => updateLanguage('en')}
-              className={`py-1 text-[11px] font-semibold rounded transition-colors ${
-                lang === 'en' ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-200/80 hover:bg-emerald-800/50'
-              }`}
-            >
-              English
-            </button>
-            <button
-              onClick={() => updateLanguage('hi')}
-              className={`py-1 text-[11px] font-semibold rounded transition-colors ${
-                lang === 'hi' ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-200/80 hover:bg-emerald-800/50'
-              }`}
-            >
-              हिन्दी
-            </button>
-            <button
-              onClick={() => updateLanguage('kn')}
-              className={`py-1 text-[11px] font-semibold rounded transition-colors ${
-                lang === 'kn' ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-200/80 hover:bg-emerald-800/50'
-              }`}
-            >
-              ಕನ್ನಡ
-            </button>
+            {SUPPORTED_LANGUAGES.map((item) => (
+              <button
+                key={item.code}
+                type="button"
+                onClick={() => handleSelectLanguage(item.code)}
+                className={`min-h-[34px] py-1 text-[11px] font-semibold rounded transition-colors ${
+                  lang === item.code ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-200/80 hover:bg-emerald-800/50'
+                }`}
+              >
+                {item.nativeLabel}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Footer / Logout */}
-        <div className="p-3 border-t border-emerald-800/60">
+        {/* Install PWA & Footer / Logout */}
+        <div className="p-3 border-t border-emerald-800/60 space-y-1.5">
+          {!isStandalone ? (
+            <button
+              type="button"
+              onClick={canInstall ? promptInstall : openInstallGuide}
+              className="w-full min-h-[40px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-200 transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <Download className="h-4 w-4 text-emerald-300" />
+                <span>{t.nav.installApp}</span>
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/30 text-emerald-100">PWA</span>
+            </button>
+          ) : (
+            <div className="w-full flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-[11px] font-medium text-emerald-300/90 bg-emerald-950/50 border border-emerald-800/40">
+              <Smartphone className="h-3.5 w-3.5 text-emerald-400" />
+              <span>{t.nav.installedMode}</span>
+            </div>
+          )}
+
           <button
             onClick={logout}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-red-200 hover:text-white hover:bg-red-900/40 transition-colors"
+            className="w-full min-h-[42px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-red-200 hover:text-white hover:bg-red-900/40 transition-colors"
           >
             <LogOut className="h-5 w-5 text-red-300" />
             <span>{t.logout}</span>

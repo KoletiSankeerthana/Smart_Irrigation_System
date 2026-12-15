@@ -1,234 +1,379 @@
 {
   "best_model": "RandomForest",
   "best_volume_model": "GradientBoostingRegressor",
-  "trained_at": "2026-11-26T16:26:24.964057+00:00",
+  "trained_at": "2026-12-12T16:30:06.614766+00:00",
+  "training_started_at": "2026-12-12T16:29:55.850654+00:00",
+  "training_completed_at": "2026-12-12T16:30:06.614766+00:00",
+  "duration_seconds": 10.76,
   "dataset_summary": {
-    "total_records": 150,
-    "train_records": 120,
-    "test_records": 30
+    "total_records": 214,
+    "train_records": 171,
+    "test_records": 43,
+    "dataset_fingerprint": "a2a21ff278354df2"
   },
   "classification_metrics": {
-    "accuracy": 1.0,
+    "accuracy": 0.9767,
     "precision": 1.0,
-    "recall": 1.0,
-    "f1_score": 1.0,
-    "roc_auc": 1.0,
+    "recall": 0.9412,
+    "f1_score": 0.9697,
+    "roc_auc": 0.9977,
     "confusion_matrix": {
-      "tn": 16,
+      "tn": 26,
       "fp": 0,
-      "fn": 0,
-      "tp": 14
+      "fn": 1,
+      "tp": 16
     },
     "classification_report": {
       "No Irrigation": {
-        "precision": 1.0,
+        "precision": 0.9629629629629629,
         "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 16.0
+        "f1-score": 0.9811320754716981,
+        "support": 26.0
       },
       "Requires Irrigation": {
         "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 14.0
+        "recall": 0.9411764705882353,
+        "f1-score": 0.9696969696969697,
+        "support": 17.0
       },
-      "accuracy": 1.0,
+      "accuracy": 0.9767441860465116,
       "macro avg": {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 30.0
+        "precision": 0.9814814814814814,
+        "recall": 0.9705882352941176,
+        "f1-score": 0.9754145225843339,
+        "support": 43.0
       },
       "weighted avg": {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 30.0
+        "precision": 0.9776055124892334,
+        "recall": 0.9767441860465116,
+        "f1-score": 0.976611219700294,
+        "support": 43.0
       }
     },
-    "model_name": "RandomForest"
+    "model_name": "RandomForest",
+    "volume_mae_liters": 153317.2
   },
   "model_comparison": [
     {
       "model_name": "RandomForest",
-      "accuracy": 1.0,
+      "type": "Ensemble (Bagging)",
+      "accuracy": 0.9767,
       "precision": 1.0,
-      "recall": 1.0,
-      "f1_score": 1.0,
-      "roc_auc": 1.0,
-      "volume_mae_liters": null,
+      "recall": 0.9412,
+      "f1_score": 0.9697,
+      "roc_auc": 0.9977,
+      "confusion_matrix": {
+        "tn": 26,
+        "fp": 0,
+        "fn": 1,
+        "tp": 16
+      },
+      "volume_mae_liters": 153317.2,
+      "mlflow_run_id": "2f88a45f1cb441368097417378dbb11c",
       "is_best": true
     },
     {
       "model_name": "GradientBoosting",
-      "accuracy": 0.9667,
+      "type": "Ensemble (Boosting)",
+      "accuracy": 0.9535,
       "precision": 1.0,
-      "recall": 0.9286,
-      "f1_score": 0.963,
-      "roc_auc": 1.0,
-      "volume_mae_liters": null,
+      "recall": 0.8824,
+      "f1_score": 0.9375,
+      "roc_auc": 0.9434,
+      "confusion_matrix": {
+        "tn": 26,
+        "fp": 0,
+        "fn": 2,
+        "tp": 15
+      },
+      "volume_mae_liters": 126826.1,
+      "mlflow_run_id": "299bc8abfd7c4a88bda6722816764510",
       "is_best": false
     },
     {
       "model_name": "DecisionTree",
-      "accuracy": 0.9667,
+      "type": "Tree Classifier",
+      "accuracy": 0.9767,
       "precision": 1.0,
-      "recall": 0.9286,
-      "f1_score": 0.963,
-      "roc_auc": 0.9643,
+      "recall": 0.9412,
+      "f1_score": 0.9697,
+      "roc_auc": 0.9706,
+      "confusion_matrix": {
+        "tn": 26,
+        "fp": 0,
+        "fn": 1,
+        "tp": 16
+      },
       "volume_mae_liters": null,
+      "mlflow_run_id": "24616fafa77a4f34af493ebaf9b98581",
       "is_best": false
     },
     {
       "model_name": "LogisticRegression",
-      "accuracy": 1.0,
+      "type": "Linear Classifier",
+      "accuracy": 0.9535,
       "precision": 1.0,
-      "recall": 1.0,
-      "f1_score": 1.0,
-      "roc_auc": 1.0,
+      "recall": 0.8824,
+      "f1_score": 0.9375,
+      "roc_auc": 0.9977,
+      "confusion_matrix": {
+        "tn": 26,
+        "fp": 0,
+        "fn": 2,
+        "tp": 15
+      },
       "volume_mae_liters": null,
+      "mlflow_run_id": "4a05778d0a044577a35790de6678d002",
       "is_best": false
     },
     {
       "model_name": "LSTM",
-      "accuracy": 0.5333,
-      "precision": 0.5333,
-      "recall": 0.5333,
-      "f1_score": 0.5333,
-      "roc_auc": 0.5226,
-      "volume_mae_liters": 339536.1,
+      "type": "Sequential Neural Net (PyTorch)",
+      "accuracy": 0.4242,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1_score": 0.0,
+      "roc_auc": 0.2812,
+      "confusion_matrix": {
+        "tn": 14,
+        "fp": 18,
+        "fn": 1,
+        "tp": 0
+      },
+      "volume_mae_liters": 9891.8,
+      "mlflow_run_id": "6074f4407f854f2cb2a63342dacdd639",
       "is_best": false
     }
   ],
   "regressor_comparison": [
     {
       "model_name": "RandomForestRegressor",
-      "volume_mae_liters": 31865.3,
-      "volume_rmse_liters": 73962.2,
-      "volume_r2": 0.9666,
+      "type": "Ensemble Regressor",
+      "volume_mae_liters": 153317.2,
+      "volume_rmse_liters": 242441.4,
+      "volume_r2": 0.0,
+      "mlflow_run_id": "2d81a997f15b4eb487e3d0e6c2f3fd06",
       "is_best": false
     },
     {
       "model_name": "GradientBoostingRegressor",
-      "volume_mae_liters": 17839.8,
-      "volume_rmse_liters": 54028.8,
-      "volume_r2": 0.9822,
+      "type": "Boosting Regressor",
+      "volume_mae_liters": 126826.1,
+      "volume_rmse_liters": 227503.7,
+      "volume_r2": 0.0,
+      "mlflow_run_id": "c48f07ec48094e629156f27215fb3fe4",
       "is_best": true
     },
     {
       "model_name": "LinearRegression",
-      "volume_mae_liters": 158785.2,
-      "volume_rmse_liters": 184642.3,
-      "volume_r2": 0.7916,
+      "type": "Linear Regressor",
+      "volume_mae_liters": 271144.5,
+      "volume_rmse_liters": 449957.6,
+      "volume_r2": 0.0,
+      "mlflow_run_id": "ee79a83085a549b48e290e1162ddf03a",
       "is_best": false
     }
   ],
   "feature_importance": [
     {
       "feature": "soil_moisture_pct",
-      "importance": 0.2301
+      "importance": 0.2051
     },
     {
       "feature": "moisture_lag_1",
-      "importance": 0.2196
+      "importance": 0.148
     },
     {
-      "feature": "days_since_sowing",
-      "importance": 0.0668
+      "feature": "soil_moisture_avg_window",
+      "importance": 0.1066
+    },
+    {
+      "feature": "soil_moisture_max_window",
+      "importance": 0.0854
+    },
+    {
+      "feature": "soil_moisture_min_window",
+      "importance": 0.0698
+    },
+    {
+      "feature": "moisture_lag_2",
+      "importance": 0.0584
+    },
+    {
+      "feature": "previous_irrigation_volume_liters",
+      "importance": 0.0321
     },
     {
       "feature": "weather_rainfall_prob_pct",
-      "importance": 0.0567
-    },
-    {
-      "feature": "weather_humidity_pct",
-      "importance": 0.0493
-    },
-    {
-      "feature": "field_area_acres",
-      "importance": 0.0453
-    },
-    {
-      "feature": "soil_type_Clay",
-      "importance": 0.031
-    },
-    {
-      "feature": "weather_temperature_c",
-      "importance": 0.03
+      "importance": 0.0292
     },
     {
       "feature": "crop_growth_stage_Vegetative",
-      "importance": 0.0298
-    },
-    {
-      "feature": "air_temperature_c",
-      "importance": 0.0289
-    },
-    {
-      "feature": "soil_temperature_c",
-      "importance": 0.0256
+      "importance": 0.0249
     },
     {
       "feature": "crop_type_Rice",
-      "importance": 0.0247
+      "importance": 0.0163
     },
     {
-      "feature": "crop_type_Cotton",
-      "importance": 0.0192
+      "feature": "weather_humidity_pct",
+      "importance": 0.015
     },
     {
-      "feature": "crop_type_Wheat",
-      "importance": 0.019
+      "feature": "average_water_consumption_liters",
+      "importance": 0.0131
     },
     {
-      "feature": "soil_type_Red Soil",
-      "importance": 0.019
+      "feature": "soil_type_Clay",
+      "importance": 0.0131
     },
     {
-      "feature": "moisture_change_rate",
-      "importance": 0.0179
+      "feature": "crop_evapotranspiration_etc_mm",
+      "importance": 0.0127
     },
     {
-      "feature": "crop_type_Maize",
-      "importance": 0.0155
+      "feature": "water_usage_7d_rolling_liters",
+      "importance": 0.0124
     },
     {
-      "feature": "soil_type_Black Soil",
-      "importance": 0.0148
+      "feature": "days_since_sowing",
+      "importance": 0.0121
+    },
+    {
+      "feature": "air_temperature_c",
+      "importance": 0.0112
+    },
+    {
+      "feature": "field_area_acres",
+      "importance": 0.0111
+    },
+    {
+      "feature": "crop_growth_stage_Yield Formation",
+      "importance": 0.0101
+    },
+    {
+      "feature": "water_usage_3d_rolling_liters",
+      "importance": 0.0096
+    },
+    {
+      "feature": "crop_coefficient_kc",
+      "importance": 0.0092
+    },
+    {
+      "feature": "soil_temperature_c",
+      "importance": 0.009
     },
     {
       "feature": "crop_type_Tomato",
-      "importance": 0.012
+      "importance": 0.0087
     },
     {
-      "feature": "crop_growth_stage_Fruiting",
-      "importance": 0.012
+      "feature": "total_water_usage_liters",
+      "importance": 0.0086
     },
     {
-      "feature": "soil_type_Loamy",
-      "importance": 0.0115
+      "feature": "weather_temperature_c",
+      "importance": 0.0083
     },
     {
-      "feature": "crop_growth_stage_Flowering",
-      "importance": 0.011
+      "feature": "weather_water_demand_mm",
+      "importance": 0.008
     },
     {
       "feature": "soil_type_Sandy Loam",
-      "importance": 0.0103
+      "importance": 0.008
+    },
+    {
+      "feature": "vapor_pressure_deficit_kpa",
+      "importance": 0.0079
+    },
+    {
+      "feature": "reference_evapotranspiration_et0_mm",
+      "importance": 0.0072
+    },
+    {
+      "feature": "soil_type_Red Soil",
+      "importance": 0.006
+    },
+    {
+      "feature": "moisture_change_rate",
+      "importance": 0.0058
+    },
+    {
+      "feature": "crop_type_Wheat",
+      "importance": 0.0048
+    },
+    {
+      "feature": "soil_type_Loamy",
+      "importance": 0.0039
+    },
+    {
+      "feature": "crop_growth_stage_Tillering",
+      "importance": 0.0023
+    },
+    {
+      "feature": "crop_type_Paddy / Rice",
+      "importance": 0.0017
+    },
+    {
+      "feature": "crop_type_Cotton",
+      "importance": 0.0012
+    },
+    {
+      "feature": "crop_type_Maize",
+      "importance": 0.0011
+    },
+    {
+      "feature": "crop_growth_stage_Flowering",
+      "importance": 0.0011
+    },
+    {
+      "feature": "soil_type_Black Soil",
+      "importance": 0.001
+    },
+    {
+      "feature": "soil_ph",
+      "importance": 0.0
+    },
+    {
+      "feature": "expected_precipitation_mm",
+      "importance": 0.0
     },
     {
       "feature": "weather_wind_speed_kmh",
       "importance": 0.0
     },
     {
-      "feature": "soil_ph",
+      "feature": "hours_since_last_irrigation",
+      "importance": 0.0
+    },
+    {
+      "feature": "irrigation_events_count",
+      "importance": 0.0
+    },
+    {
+      "feature": "soil_type_Clay Loam",
       "importance": 0.0
     }
   ],
   "best_volume_metrics": {
-    "volume_mae_liters": 17839.8,
-    "volume_rmse_liters": 54028.8,
-    "volume_r2": 0.9822,
+    "volume_mae_liters": 126826.1,
+    "volume_rmse_liters": 227503.7,
+    "volume_r2": 0.0,
     "model_name": "GradientBoostingRegressor"
+  },
+  "lstm_limitations": {
+    "status": "Chronologically Evaluated (Data-Constrained)",
+    "sequence_window_size": 3,
+    "train_sequences": 149,
+    "val_sequences": 32,
+    "test_sequences": 33,
+    "architecture": "2-layer PyTorch LSTM (input_dim -> 32 hidden -> shared FC -> Need + Volume heads)",
+    "limitation_note": "Evaluated strictly on 33 held-out chronological sequence windows (out of 214 total records). Deep recurrent convergence typically requires thousands of continuous hourly multi-season sequences; therefore tabular ensembles (RandomForest & GradientBoostingRegressor) serve as production champions while LSTM remains registered as a Candidate model."
+  },
+  "target_variables": {
+    "irrigation_requirement": "requires_irrigation (binary classification: 0 = No, 1 = Yes)",
+    "irrigation_volume": "recommended_water_liters (continuous regression in Liters)",
+    "irrigation_timing": "time-slotted diurnal low-evaporation schedule (06:00 AM / 17:30 PM)"
   }
 }

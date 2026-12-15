@@ -1,6 +1,5 @@
 # KrishiJal AI — Smart Irrigation System for Predictive Water Management and Crop Optimization
 
-**Infosys Springboard Virtual Internship Project**  
 *Track: Artificial Intelligence & Machine Learning (AI/ML) • Precision Agriculture • Full-Stack Web Platform*
 
 [![Next.js](https://img.shields.io/badge/Frontend-Next.js%2014-black?logo=next.js)](https://nextjs.org/)
@@ -304,5 +303,4 @@ infosys_project/
 
 ## 📄 License & Attribution
 
-Developed as part of the **Infosys Springboard Virtual Internship Program (2026)**.  
 Project Name: **KrishiJal – AI-Powered Smart Irrigation System**. All rights reserved.

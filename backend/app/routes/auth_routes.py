@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, field_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -7,6 +9,7 @@ from app.schemas.auth import (
     FarmerRegisterRequest,
     FarmerLoginRequest,
     FarmerUserResponse,
+    FarmerProfileUpdateRequest,
     TokenResponse,
 )
 from app.utils.security import hash_password, verify_password, create_access_token
@@ -45,6 +48,8 @@ def register_farmer_account(payload: FarmerRegisterRequest, db: Session = Depend
         state=payload.state or "Karnataka",
         district=payload.district or "Dharwad",
         village=payload.village,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
         preferred_language=payload.preferred_language or "en",
     )
 
@@ -101,6 +106,83 @@ def login_farmer(payload: FarmerLoginRequest, db: Session = Depends(get_db)):
 @router.get("/me", response_model=FarmerUserResponse)
 def get_current_user_profile(farmer: Farmer = Depends(get_current_farmer)):
     """Retrieve the authenticated farmer's profile information."""
+    return FarmerUserResponse.model_validate(farmer)
+
+
+@router.put("/profile", response_model=FarmerUserResponse)
+def update_farmer_profile(
+    payload: FarmerProfileUpdateRequest,
+    farmer: Farmer = Depends(get_current_farmer),
+    db: Session = Depends(get_db),
+):
+    """Update authenticated farmer profile in PostgreSQL. Checks email/mobile uniqueness."""
+    if payload.farmer_name is not None:
+        farmer.farmer_name = payload.farmer_name
+    if payload.email is not None:
+        normalized_email = str(payload.email).strip().lower()
+        current_email = (farmer.email or "").strip().lower()
+        if normalized_email != current_email:
+            duplicate_email = (
+                db.query(Farmer)
+                .filter(func.lower(Farmer.email) == normalized_email, Farmer.farmer_id != farmer.farmer_id)
+                .first()
+            )
+            if duplicate_email:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This email address is already registered to another farmer account.",
+                )
+            farmer.email = normalized_email
+    if payload.state is not None:
+        farmer.state = payload.state.strip() or farmer.state
+    if payload.district is not None:
+        farmer.district = payload.district.strip() or farmer.district
+    if payload.village is not None:
+        farmer.village = payload.village.strip() or None
+    if payload.mobile_number is not None and payload.mobile_number != farmer.mobile_number:
+        duplicate = (
+            db.query(Farmer)
+            .filter(Farmer.mobile_number == payload.mobile_number, Farmer.farmer_id != farmer.farmer_id)
+            .first()
+        )
+        if duplicate:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This mobile number is already registered to another farmer account.",
+            )
+        farmer.mobile_number = payload.mobile_number
+        farmer.mobile_verified = False
+        farmer.mobile_verified_at = None
+        farmer.otp_last_sent_at = None
+        farmer.otp_resend_count = 0
+        farmer.otp_verify_attempts = 0
+    db.commit()
+    db.refresh(farmer)
+    return FarmerUserResponse.model_validate(farmer)
+
+
+class LanguagePreferenceUpdate(BaseModel):
+    preferred_language: str
+
+    @field_validator("preferred_language")
+    @classmethod
+    def validate_language(cls, v: str) -> str:
+        code = (v or "").strip().lower()
+        if code not in ("en", "hi", "kn"):
+            raise ValueError("Unsupported language code. Allowed values: 'en', 'hi', 'kn'.")
+        return code
+
+
+@router.put("/language", response_model=FarmerUserResponse)
+def update_farmer_language(
+    payload: LanguagePreferenceUpdate,
+    farmer: Farmer = Depends(get_current_farmer),
+    db: Session = Depends(get_db),
+):
+    """Persist the authenticated farmer's preferred UI language in PostgreSQL."""
+    farmer.preferred_language = payload.preferred_language
+    db.commit()
+    db.refresh(farmer)
     return FarmerUserResponse.model_validate(farmer)
 
 

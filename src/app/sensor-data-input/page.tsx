@@ -19,14 +19,27 @@ import {
   Layers,
   Sparkles
 } from 'lucide-react';
-import { Sidebar } from '@/components/Sidebar';
-import { Header } from '@/components/Header';
+import { DashboardShell } from '@/components/layout/DashboardShell';
+import { useTranslation } from '@/lib/languageContext';
 import { fieldDataService } from '@/lib/fieldDataService';
 import { Field, SensorReadingRecord } from '@/types';
 
+const formatLocalDateInput = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const formatLocalTimeInput = (date: Date): string => {
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+};
+
 export default function SensorDataInputPage() {
   const router = useRouter();
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const { t } = useTranslation();
   const [fields, setFields] = useState<Field[]>([]);
   const [readings, setReadings] = useState<SensorReadingRecord[]>([]);
 
@@ -58,8 +71,8 @@ export default function SensorDataInputPage() {
 
   useEffect(() => {
     const now = new Date();
-    setReadingDate(now.toISOString().split('T')[0]);
-    setReadingTime(now.toTimeString().slice(0, 5));
+    setReadingDate(formatLocalDateInput(now));
+    setReadingTime(formatLocalTimeInput(now));
     loadData();
     fieldDataService.syncFieldsFromBackend().then((syncedFields) => {
       setFields(syncedFields);
@@ -93,9 +106,9 @@ export default function SensorDataInputPage() {
     setSoilTemperature('24');
     setAirTemperature('28');
     setSoilPh('6.8');
-    setReadingDate(new Date().toISOString().split('T')[0]);
     const now = new Date();
-    setReadingTime(now.toTimeString().slice(0, 5));
+    setReadingDate(formatLocalDateInput(now));
+    setReadingTime(formatLocalTimeInput(now));
     setSensorStatus('Online');
     setNotes('');
     setErrors({});
@@ -167,19 +180,8 @@ export default function SensorDataInputPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8faf8] flex">
-      {/* Sidebar */}
-      <Sidebar 
-        isOpen={isSidebarOpen} 
-        onClose={() => setIsSidebarOpen(false)}
-        activeTab="sensor-data-input"
-      />
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-72">
-        <Header onMenuToggle={() => setIsSidebarOpen(true)} />
-
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto w-full space-y-6">
+    <DashboardShell>
+      <div className="max-w-5xl mx-auto w-full space-y-6">
           {/* Top Title Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 sm:p-6 rounded-2xl border border-emerald-900/10 shadow-soft">
             <div>
@@ -195,11 +197,11 @@ export default function SensorDataInputPage() {
                   <Radio className="h-5 w-5" />
                 </div>
                 <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                  Sensor Data Input
+                  {t.soil.inputPageTitle}
                 </h1>
               </div>
               <p className="text-xs text-slate-600 mt-1 pl-9">
-                Log manual soil telemetry, capacitive moisture probe readings, and soil temperature for registered plots
+                {t.soil.inputPageSubtitle}
               </p>
             </div>
 
@@ -225,7 +227,7 @@ export default function SensorDataInputPage() {
           <div className="bg-white rounded-2xl border border-emerald-900/10 shadow-soft p-5 sm:p-7">
             <div className="pb-4 mb-5 border-b border-slate-100">
               <h2 className="text-base font-bold text-slate-900">
-                Log Telemetry Reading
+                {t.soil.logNewReading}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Submitted readings immediately synchronize with dashboard moisture monitoring and irrigation advice
@@ -237,7 +239,7 @@ export default function SensorDataInputPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-900 mb-1">
-                    Select Registered Field <span className="text-red-500">*</span>
+                    {t.soil.selectFieldLabel} <span className="text-red-500">*</span>
                   </label>
                   <select
                     value={selectedFieldId}
@@ -260,7 +262,7 @@ export default function SensorDataInputPage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-900 mb-1">
-                    Associated Sensor ID <span className="text-red-500">*</span>
+                    {t.soil.sensorIdLabel} <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
                     <Radio className="h-4 w-4 text-emerald-700 absolute left-3.5 top-3" />
@@ -437,7 +439,7 @@ export default function SensorDataInputPage() {
                   className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 border border-slate-300 flex items-center gap-1.5 transition-colors"
                 >
                   <RotateCcw className="h-4 w-4" />
-                  <span>Reset</span>
+                  <span>{t.common.reset}</span>
                 </button>
 
                 <button
@@ -453,7 +455,7 @@ export default function SensorDataInputPage() {
                   className="px-6 py-2.5 rounded-xl text-xs font-bold bg-emerald-800 hover:bg-emerald-900 text-white shadow-md shadow-emerald-950/20 flex items-center gap-2 transition-all transform active:scale-95"
                 >
                   <Check className="h-4 w-4" />
-                  <span>Submit Sensor Data</span>
+                  <span>{t.soil.submitReadingBtn}</span>
                 </button>
               </div>
             </form>
@@ -464,7 +466,7 @@ export default function SensorDataInputPage() {
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Previously Submitted Sensor Readings ({readings.length})
+                  {t.soil.recentReadingsTitle} ({readings.length})
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Historical telemetry readings saved in current application data layer
@@ -527,9 +529,8 @@ export default function SensorDataInputPage() {
               </table>
             </div>
           </div>
-        </main>
       </div>
-    </div>
+    </DashboardShell>
   );
 }
 

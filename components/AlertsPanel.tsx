@@ -11,14 +11,38 @@ import {
   CloudRain, 
   Check, 
   CheckCheck,
-  Filter
+  Filter,
+  ArrowRight,
+  X
 } from 'lucide-react';
 import { AlertNotification, AlertCategory } from '@/types';
 import { INITIAL_ALERTS } from '@/lib/mockData';
+import {
+  TriggerValveModal,
+  CheckDiagnosticsModal,
+  ViewForecastModal,
+} from './dashboard/AlertActionModals';
 
 export const AlertsPanel: React.FC = () => {
   const [alerts, setAlerts] = useState<AlertNotification[]>(INITIAL_ALERTS);
   const [filter, setFilter] = useState<'all' | 'unread' | 'critical'>('all');
+  const [activeModal, setActiveModal] = useState<'valve' | 'diagnostics' | 'forecast' | null>(null);
+  const [selectedAlert, setSelectedAlert] = useState<AlertNotification | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const handleActionButtonClick = (alert: AlertNotification) => {
+    const action = (alert.actionRequired || '').toLowerCase();
+    setSelectedAlert(alert);
+    if (action.includes('valve') || action.includes('drip') || action.includes('trigger')) {
+      setActiveModal('valve');
+    } else if (action.includes('diagnostic') || action.includes('sensor') || action.includes('check')) {
+      setActiveModal('diagnostics');
+    } else if (action.includes('forecast') || action.includes('weather') || action.includes('rain')) {
+      setActiveModal('forecast');
+    } else {
+      markAsRead(alert.id);
+    }
+  };
 
   const markAsRead = (id: string) => {
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, read: true } : a));
@@ -171,16 +195,17 @@ export const AlertsPanel: React.FC = () => {
                   <div className="flex items-center gap-2">
                     {alert.actionRequired && (
                       <button
-                        onClick={() => markAsRead(alert.id)}
-                        className="font-bold text-emerald-800 hover:text-emerald-900 bg-white border border-emerald-200 hover:bg-emerald-50 px-2.5 py-1 rounded-lg transition-colors"
+                        onClick={() => handleActionButtonClick(alert)}
+                        className="font-bold text-xs text-emerald-800 hover:text-emerald-950 bg-white border border-emerald-300 hover:bg-emerald-50 px-3 py-1.5 rounded-xl transition-all shadow-2xs hover:shadow-xs active:scale-98 flex items-center gap-1.5 cursor-pointer"
                       >
-                        {alert.actionRequired}
+                        <span>{alert.actionRequired}</span>
+                        <ArrowRight className="h-3 w-3 text-emerald-700" />
                       </button>
                     )}
                     {!alert.read && (
                       <button
                         onClick={() => markAsRead(alert.id)}
-                        className="p-1 text-slate-400 hover:text-emerald-700 transition-colors"
+                        className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors"
                         title="Mark as read"
                       >
                         <Check className="h-4 w-4" />
@@ -193,8 +218,61 @@ export const AlertsPanel: React.FC = () => {
           ))
         )}
       </div>
+
+      {/* Action Toast */}
+      {toastMessage && (
+        <div className="mt-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs flex items-center justify-between gap-2 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+            <span>{toastMessage}</span>
+          </div>
+          <button
+            onClick={() => setToastMessage(null)}
+            className="text-slate-400 hover:text-slate-700 p-1"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Interactive Modals */}
+      {activeModal === 'valve' && selectedAlert && (
+        <TriggerValveModal
+          alert={selectedAlert}
+          onClose={() => {
+            setActiveModal(null);
+            setSelectedAlert(null);
+          }}
+          onSuccess={(msg) => {
+            setToastMessage(msg);
+            markAsRead(selectedAlert.id);
+            setTimeout(() => setToastMessage(null), 8000);
+          }}
+        />
+      )}
+
+      {activeModal === 'diagnostics' && selectedAlert && (
+        <CheckDiagnosticsModal
+          alert={selectedAlert}
+          onClose={() => {
+            setActiveModal(null);
+            setSelectedAlert(null);
+          }}
+        />
+      )}
+
+      {activeModal === 'forecast' && selectedAlert && (
+        <ViewForecastModal
+          alert={selectedAlert}
+          onClose={() => {
+            setActiveModal(null);
+            setSelectedAlert(null);
+          }}
+        />
+      )}
     </div>
   );
 };
 
 export default AlertsPanel;
+

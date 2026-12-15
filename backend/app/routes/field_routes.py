@@ -12,6 +12,10 @@ from app.utils.auth_dependency import get_optional_current_farmer
 router = APIRouter(prefix="/api/fields", tags=["Fields"])
 
 
+from app.services.threshold_utils import classify_moisture_tier, resolve_field_thresholds
+from app.services.sensor_service import classify_sensor_effective_status
+
+
 def _enrich_field_response(db: Session, field: Field) -> FieldResponse:
     latest_reading = (
         db.query(SensorReading)
@@ -19,6 +23,58 @@ def _enrich_field_response(db: Session, field: Field) -> FieldResponse:
         .order_by(SensorReading.reading_timestamp.desc())
         .first()
     )
+    min_thr, max_thr = resolve_field_thresholds(
+        field.crop_type,
+        field.moisture_threshold_min,
+        field.moisture_threshold_max,
+    )
+    latest_moisture = latest_reading.soil_moisture if latest_reading else None
+    tier = classify_moisture_tier(latest_moisture, min_thr, max_thr)
+
+    sensor_summaries: List[SensorSummaryResponse] = []
+    sorted_sensors = sorted(field.sensors, key=lambda s: s.sensor_id)
+    for sensor in sorted_sensors:
+        s_latest = (
+            db.query(SensorReading)
+            .filter(SensorReading.sensor_id == sensor.sensor_id)
+            .order_by(SensorReading.reading_timestamp.desc())
+            .first()
+        )
+        s_ts = s_latest.reading_timestamp if s_latest else None
+        eff_status, is_stale = classify_sensor_effective_status(sensor.sensor_status, s_ts)
+        sensor_summaries.append(
+            SensorSummaryResponse(
+                sensor_id=sensor.sensor_id,
+                field_id=sensor.field_id,
+                sensor_type=sensor.sensor_type,
+                installation_date=sensor.installation_date,
+                sensor_location=sensor.sensor_location,
+                sensor_status=sensor.sensor_status,
+                effective_status=eff_status,
+                is_stale=is_stale,
+                latest_reading_timestamp=s_ts,
+                latest_soil_moisture=s_latest.soil_moisture if s_latest else None,
+                latest_reading_is_simulated=s_latest.is_simulated if s_latest else None,
+                last_heartbeat=sensor.last_heartbeat,
+                created_at=sensor.created_at,
+            )
+        )
+
+    primary_sensor = None
+    if sensor_summaries:
+        if latest_reading:
+            primary_sensor = next(
+                (s for s in sensor_summaries if s.sensor_id == latest_reading.sensor_id),
+                sensor_summaries[0],
+            )
+        else:
+            primary_sensor = sensor_summaries[0]
+
+    field_eff_status, field_is_stale = classify_sensor_effective_status(
+        primary_sensor.sensor_status if primary_sensor else "Offline",
+        latest_reading.reading_timestamp if latest_reading else None,
+    )
+
     return FieldResponse(
         field_id=field.field_id,
         farmer_id=field.farmer_id,
@@ -28,20 +84,32 @@ def _enrich_field_response(db: Session, field: Field) -> FieldResponse:
         state=field.state,
         district=field.district,
         village=field.village,
+        latitude=field.latitude,
+        longitude=field.longitude,
+        gps_latitude=field.gps_latitude,
+        gps_longitude=field.gps_longitude,
         area_acres=field.area_acres,
         soil_type=field.soil_type,
+        irrigation_type=field.irrigation_type,
         crop_type=field.crop_type,
         crop_variety=field.crop_variety,
         sowing_date=field.sowing_date,
         growth_stage=field.growth_stage,
+        moisture_threshold_min=min_thr,
+        moisture_threshold_max=max_thr,
         created_at=field.created_at,
-        sensors=[SensorSummaryResponse.model_validate(s) for s in field.sensors],
-        latest_soil_moisture=latest_reading.soil_moisture if latest_reading else None,
+        sensors=sensor_summaries,
+        latest_soil_moisture=latest_moisture,
         latest_reading_timestamp=latest_reading.reading_timestamp if latest_reading else None,
+        latest_reading_is_simulated=latest_reading.is_simulated if latest_reading else None,
+        moisture_status_tier=tier,
+        effective_sensor_status=field_eff_status,
+        is_stale_reading=field_is_stale,
     )
 
 
-@router.post("/", response_model=FieldResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=FieldResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=FieldResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def register_field(
     payload: FieldCreate,
     current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
@@ -88,6 +156,11 @@ def register_field(
                 detail=f"Sensor ID '{payload.sensor_id}' is already registered to field '{existing_sensor.field_id}'.",
             )
 
+    min_thr, max_thr = resolve_field_thresholds(
+        payload.crop_type,
+        payload.moisture_threshold_min,
+        payload.moisture_threshold_max,
+    )
     new_field = Field(
         farmer_id=farmer.farmer_id,
         farm_name=payload.farm_name.strip() if payload.farm_name else None,
@@ -96,12 +169,18 @@ def register_field(
         state=payload.state.strip(),
         district=payload.district.strip(),
         village=payload.village.strip() if payload.village else None,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        gps_latitude=payload.gps_latitude,
+        gps_longitude=payload.gps_longitude,
         area_acres=payload.area_acres,
         soil_type=payload.soil_type.strip(),
         crop_type=payload.crop_type.strip(),
         crop_variety=payload.crop_variety.strip() if payload.crop_variety else None,
         sowing_date=payload.sowing_date,
         growth_stage=payload.growth_stage.strip(),
+        moisture_threshold_min=min_thr,
+        moisture_threshold_max=max_thr,
     )
     if payload.field_id:
         if db.query(Field).filter(Field.field_id == payload.field_id.strip()).first():
@@ -131,7 +210,8 @@ def register_field(
     return _enrich_field_response(db, new_field)
 
 
-@router.get("/", response_model=List[FieldResponse])
+@router.get("", response_model=List[FieldResponse])
+@router.get("/", response_model=List[FieldResponse], include_in_schema=False)
 def get_all_fields(
     farmer_id: Optional[str] = None,
     current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
@@ -194,6 +274,14 @@ def update_field(
         )
 
     update_data = payload.model_dump(exclude_unset=True)
+    new_min = update_data.get("moisture_threshold_min", field.moisture_threshold_min)
+    new_max = update_data.get("moisture_threshold_max", field.moisture_threshold_max)
+    if new_min is not None and new_max is not None and float(new_min) >= float(new_max):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="moisture_threshold_min must be strictly lower than moisture_threshold_max.",
+        )
+
     sensor_fields = {"sensor_type", "sensor_location", "sensor_status"}
 
     for key, value in update_data.items():

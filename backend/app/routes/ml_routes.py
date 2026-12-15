@@ -2,12 +2,14 @@
 
 Provides:
 1. Feature Engineering (soil moisture, weather forecast, crop growth stage, historical water usage patterns).
-2. Multi-Model Training & Evaluation (Random Forest, Gradient Boosting, LSTM).
+2. Multi-Model Training & Evaluation (Random Forest, Gradient Boosting, PyTorch LSTM).
 3. Schedule Optimizer (converts model outputs into actionable, time-slotted irrigation plans).
-4. Real-time Model Serving API for registered fields.
-5. MLflow Tracking & Model Versioning.
+4. Real-time Model Serving API for registered fields with farmer authentication & isolation.
+5. Full MLflow Experiment Tracking & Model Registry Versioning APIs.
 """
+from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field as PydanticField
@@ -25,18 +27,32 @@ from app.ml.dataset_loader import (
     NUMERICAL_FEATURES,
     CATEGORICAL_FEATURES,
 )
-from app.ml.feature_engineering import engineer_features_for_field
-from app.ml.train_model import train_and_select_best_model
+from app.ml.feature_engineering import FEATURE_GROUPS, engineer_features_for_field
+from app.ml.train_model import TRAINING_HISTORY_PATH, train_and_select_best_model
 from app.ml.predict import (
+    get_artifact_status,
     get_model_metadata,
     predict_from_features,
     predict_for_field,
+    reload_models,
 )
 from app.ml.schedule_optimizer import optimize_irrigation_schedule
-from app.ml.mlflow_tracker import get_all_experiment_runs, TRACKING_URI
+from app.ml.mlflow_tracker import (
+    ALL_EXPERIMENTS,
+    TRACKING_URI,
+    archive_model_version,
+    get_all_experiment_runs,
+    get_current_production_models,
+    get_run_details,
+    list_experiments,
+    list_registered_model_versions,
+    promote_model_version,
+)
 from app.models.farmer import Farmer
 from app.models.field import Field
-from app.utils.auth_dependency import get_optional_current_farmer
+from app.models.irrigation import IrrigationHistory
+from app.services.weather_service import WeatherService
+from app.utils.auth_dependency import get_current_farmer, get_optional_current_farmer
 
 router = APIRouter(prefix="/api/ml", tags=["Machine Learning Pipeline"])
 
@@ -46,7 +62,6 @@ class IrrigationPredictionRequest(BaseModel):
         default=None,
         description="Registered Field ID to fetch live telemetry and run authenticated prediction.",
     )
-    # Direct feature inputs (for simulation without field_id)
     crop_type: Optional[str] = PydanticField(default=None, example="Wheat")
     crop_growth_stage: Optional[str] = PydanticField(default=None, example="Flowering")
     soil_type: Optional[str] = PydanticField(default=None, example="Black Soil")
@@ -64,32 +79,40 @@ class IrrigationPredictionRequest(BaseModel):
     moisture_change_rate: Optional[float] = PydanticField(default=None, example=-1.5)
 
 
+class ModelLifecycleRequest(BaseModel):
+    model_name: str = PydanticField(..., description="Registered model name in MLflow Registry")
+    version: str = PydanticField(..., description="Target model version number")
+    force: bool = PydanticField(default=False, description="Allow overriding performance regression guard")
+
+
 # ============================================================================
 # 1. Feature Engineering
 # ============================================================================
 
 @router.get("/features/engineer")
-def engineer_features_endpoint(
+async def engineer_features_endpoint(
     field_id: Optional[str] = Query(default=None, description="Field ID to engineer features for"),
     current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
     db: Session = Depends(get_db),
 ):
-    """Combines real-time IoT soil moisture telemetry, OpenWeather forecast indices,
+    """Combines real-time IoT soil moisture telemetry, live weather forecast indices,
     crop phenological stage coefficients (Kc, ETc), and historical water usage patterns.
     """
-    farmer = current_farmer
-    if not farmer:
-        farmer = db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first()
+    farmer = current_farmer or db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first()
 
     if field_id:
         fld = db.query(Field).filter(Field.field_id == field_id.strip()).first()
         if not fld or (farmer and fld.farmer_id != farmer.farmer_id):
             raise HTTPException(status_code=404, detail=f"Field '{field_id}' not found.")
-        return engineer_features_for_field(db, fld)
+        latest_w = await WeatherService.ensure_fresh_weather_for_field(db, fld)
+        return engineer_features_for_field(db, fld, latest_weather=latest_w)
 
-    # Return engineered features for all farmer's fields
     fields = db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all() if farmer else db.query(Field).limit(5).all()
-    return [engineer_features_for_field(db, f) for f in fields]
+    results = []
+    for f in fields:
+        latest_w = await WeatherService.ensure_fresh_weather_for_field(db, f)
+        results.append(engineer_features_for_field(db, f, latest_weather=latest_w))
+    return results
 
 
 # ============================================================================
@@ -101,20 +124,18 @@ def train_model_endpoint(
     rebuild_dataset: bool = Query(default=False, description="Rebuild dataset from PostgreSQL before training"),
     db: Session = Depends(get_db),
 ):
-    """Triggers end-to-end ML model training across multiple algorithms:
-    - Random Forest (Classifier + Volume Regressor)
-    - Gradient Boosting (Classifier + Volume Regressor)
-    - LSTM (PyTorch Temporal Sequence Neural Network)
-    Logs all runs, metrics, and parameters into MLflow with automated model registry versioning.
+    """Triggers end-to-end ML model training across Random Forest, Gradient Boosting, and PyTorch LSTM,
+    logs runs & artifacts to MLflow, registers versions, and reloads serving pipelines.
     """
     if rebuild_dataset:
         build_ml_dataset(db, export_csv=True)
 
     try:
         training_result = train_and_select_best_model(save_artifacts=True)
+        reload_models()
         return {
             "status": "success",
-            "message": f"Multi-model training and MLflow evaluation completed. Best model: {training_result['best_model']}",
+            "message": f"Multi-model training and MLflow tracking completed. Champion: {training_result['best_model']}",
             "result": training_result,
         }
     except Exception as e:
@@ -126,7 +147,6 @@ def train_model_endpoint(
 
 @router.get("/models/comparison")
 def get_models_comparison():
-    """Returns evaluation metrics comparing Random Forest, Gradient Boosting, and LSTM models."""
     meta = get_model_metadata()
     if meta.get("status") != "trained":
         raise HTTPException(status_code=404, detail="Models have not been trained yet. Trigger POST /api/ml/train first.")
@@ -134,22 +154,126 @@ def get_models_comparison():
         "best_model": meta.get("best_model"),
         "best_volume_model": meta.get("best_volume_model"),
         "trained_at": meta.get("trained_at"),
+        "training_started_at": meta.get("training_started_at"),
+        "training_completed_at": meta.get("training_completed_at"),
         "comparison": meta.get("model_comparison", []),
+        "regressor_comparison": meta.get("regressor_comparison", []),
         "mlflow_experiment": meta.get("mlflow_experiment"),
         "production_registry": meta.get("production_registry"),
     }
 
 
-@router.get("/mlflow/runs")
-def get_mlflow_runs(limit: int = Query(default=20, ge=1, le=100)):
-    """Retrieves tracked training runs, parameters, metrics, and artifacts from MLflow."""
-    runs = get_all_experiment_runs(limit=limit)
+# ============================================================================
+# 2B. MLflow Experiment Tracking & Model Registry Endpoints
+# ============================================================================
+
+@router.get("/mlflow/experiments")
+def get_mlflow_experiments():
+    """Lists all KrishiJal MLflow experiments and run counts."""
+    experiments = list_experiments()
     return {
         "tracking_uri": TRACKING_URI,
-        "experiment_name": "KrishiJal-Smart-Irrigation",
+        "experiments": experiments,
+        "default_experiments": ALL_EXPERIMENTS,
+    }
+
+
+@router.get("/mlflow/runs")
+def get_mlflow_runs(
+    limit: int = Query(default=30, ge=1, le=100),
+    experiment_name: Optional[str] = Query(default=None),
+):
+    """Retrieves tracked training runs, parameters, metrics, and artifacts from MLflow."""
+    runs = get_all_experiment_runs(limit=limit, experiment_name=experiment_name)
+    return {
+        "tracking_uri": TRACKING_URI,
+        "experiment_name": experiment_name or "All Experiments",
+        "experiments": list_experiments(),
         "total_runs": len(runs),
         "runs": runs,
     }
+
+
+@router.get("/mlflow/runs/compare")
+def compare_mlflow_runs(
+    run_ids: str = Query(..., description="Comma-separated MLflow run IDs to compare"),
+):
+    """Compares parameters and metrics across selected MLflow runs."""
+    ids = [r.strip() for r in run_ids.split(",") if r.strip()]
+    if len(ids) < 2:
+        raise HTTPException(status_code=400, detail="Provide at least two comma-separated run IDs to compare.")
+    compared = []
+    for rid in ids:
+        try:
+            compared.append(get_run_details(rid))
+        except Exception as e:
+            raise HTTPException(status_code=404, detail=f"Run '{rid}' not found: {e}")
+    return {"compared_count": len(compared), "runs": compared}
+
+
+@router.get("/mlflow/runs/{run_id}")
+def get_mlflow_run_detail(run_id: str):
+    """Retrieves detailed parameters, metrics, tags, and artifact list for a single MLflow run."""
+    try:
+        return get_run_details(run_id)
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"MLflow run '{run_id}' not found: {e}")
+
+
+@router.get("/mlflow/models")
+def get_mlflow_registered_models():
+    """Lists all registered MLflow models and their Candidate/Production/Archived versions."""
+    models = list_registered_model_versions()
+    return {
+        "tracking_uri": TRACKING_URI,
+        "models": models,
+        "production": get_current_production_models(),
+    }
+
+
+@router.get("/mlflow/models/production")
+def get_mlflow_production_models():
+    """Retrieves the currently promoted Production model versions."""
+    return get_current_production_models()
+
+
+@router.post("/mlflow/models/promote")
+def promote_mlflow_model(
+    payload: ModelLifecycleRequest,
+    current_farmer: Farmer = Depends(get_current_farmer),
+):
+    """Promotes a Candidate/Archived model version to Production (requires authenticated authorization)."""
+    try:
+        result = promote_model_version(
+            registered_name=payload.model_name.strip(),
+            version=payload.version.strip(),
+            force=payload.force,
+        )
+        result["authorized_by"] = current_farmer.farmer_name
+        return result
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Promotion failed: {e}")
+
+
+@router.post("/mlflow/models/archive")
+def archive_mlflow_model(
+    payload: ModelLifecycleRequest,
+    current_farmer: Farmer = Depends(get_current_farmer),
+):
+    """Archives a non-production model version (requires authenticated authorization)."""
+    try:
+        result = archive_model_version(
+            registered_name=payload.model_name.strip(),
+            version=payload.version.strip(),
+        )
+        result["authorized_by"] = current_farmer.farmer_name
+        return result
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Archiving failed: {e}")
 
 
 # ============================================================================
@@ -157,7 +281,7 @@ def get_mlflow_runs(limit: int = Query(default=20, ge=1, le=100)):
 # ============================================================================
 
 @router.post("/predict-irrigation")
-def predict_irrigation_endpoint(
+async def predict_irrigation_endpoint(
     req: IrrigationPredictionRequest,
     current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
     db: Session = Depends(get_db),
@@ -165,6 +289,9 @@ def predict_irrigation_endpoint(
     """Executes live ML inference predicting irrigation need and required volume in Liters."""
     try:
         if req.field_id:
+            fld = db.query(Field).filter(Field.field_id == req.field_id.strip()).first()
+            if fld and (current_farmer is None or fld.farmer_id == current_farmer.farmer_id):
+                await WeatherService.ensure_fresh_weather_for_field(db, fld)
             return predict_for_field(
                 db=db,
                 field_id=req.field_id,
@@ -177,24 +304,8 @@ def predict_irrigation_endpoint(
                 detail="Provide either field_id or at least (crop_type, soil_moisture_pct).",
             )
 
-        features = {
-            "soil_moisture_pct": req.soil_moisture_pct,
-            "soil_temperature_c": req.soil_temperature_c or 26.0,
-            "air_temperature_c": req.air_temperature_c or 29.0,
-            "weather_temperature_c": req.weather_temperature_c or 29.0,
-            "weather_humidity_pct": req.weather_humidity_pct or 55.0,
-            "weather_rainfall_prob_pct": req.weather_rainfall_prob_pct or 15.0,
-            "weather_wind_speed_kmh": req.weather_wind_speed_kmh or 12.0,
-            "soil_ph": req.soil_ph or 6.8,
-            "field_area_acres": req.field_area_acres or 3.0,
-            "days_since_sowing": req.days_since_sowing or 30,
-            "moisture_lag_1": req.moisture_lag_1 or req.soil_moisture_pct,
-            "moisture_change_rate": req.moisture_change_rate or 0.0,
-            "crop_type": req.crop_type,
-            "soil_type": req.soil_type or "Loamy",
-            "crop_growth_stage": req.crop_growth_stage or "Vegetative",
-        }
-        return predict_from_features(features)
+        payload_dict = req.model_dump(exclude_none=True)
+        return predict_from_features(payload_dict)
 
     except HTTPException:
         raise
@@ -207,13 +318,10 @@ def predict_irrigation_endpoint(
 
 
 @router.get("/recommendations")
-def get_all_farmer_recommendations(
+async def get_all_farmer_recommendations(
     current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
     db: Session = Depends(get_db),
 ):
-    """Provides ML-predicted irrigation recommendations for all fields belonging to the authenticated farmer.
-    Enforces strict farmer-level isolation.
-    """
     farmer = current_farmer or db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first()
     if not farmer:
         raise HTTPException(status_code=401, detail="Authentication required to view farmer recommendations.")
@@ -221,6 +329,7 @@ def get_all_farmer_recommendations(
     fields = db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all()
     recommendations = []
     for f in fields:
+        await WeatherService.ensure_fresh_weather_for_field(db, f)
         rec = predict_for_field(db=db, field_id=f.field_id, current_farmer=farmer, include_schedule=True)
         recommendations.append(rec)
 
@@ -232,16 +341,16 @@ def get_all_farmer_recommendations(
 
 
 @router.get("/fields/{field_id}/recommendation")
-def get_field_recommendation(
+async def get_field_recommendation(
     field_id: str,
     current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
     db: Session = Depends(get_db),
 ):
-    """Provides a real-time, model-served irrigation recommendation for a registered field,
-    combining ML classification, volume regression, and an optimized time-slotted plan.
-    """
     farmer = current_farmer or db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first()
     try:
+        fld = db.query(Field).filter(Field.field_id == field_id.strip()).first()
+        if fld and (farmer is None or fld.farmer_id == farmer.farmer_id):
+            await WeatherService.ensure_fresh_weather_for_field(db, fld)
         return predict_for_field(db=db, field_id=field_id, current_farmer=farmer, include_schedule=True)
     except PermissionError as pe:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(pe))
@@ -254,43 +363,92 @@ def get_field_recommendation(
 # ============================================================================
 
 @router.get("/schedule/optimize")
-def get_optimized_schedule(
+async def get_optimized_schedule(
     current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
     db: Session = Depends(get_db),
 ):
     """Converts ML model predictions across all registered fields into actionable,
-    time-slotted irrigation plans with low-evaporation scheduling and weather deferrals.
+    time-slotted irrigation plans with low-evaporation scheduling, weather deferrals,
+    overwatering guards, and duplicate schedule prevention.
     """
     farmer = current_farmer or db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first()
     if not farmer:
         raise HTTPException(status_code=404, detail="No registered farmer found.")
 
-    fields = db.query(Field).filter(Field.farmer_id == farmer.farmer_id).all()
+    fields = db.query(Field).filter(Field.farmer_id == farmer.farmer_id).order_by(Field.field_id.asc()).all()
     if not fields:
         return {
-            "scheduled_date": None,
+            "scheduled_date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "generated_at": datetime.now(timezone.utc).isoformat(),
             "total_fields_evaluated": 0,
+            "fields_requiring_water": 0,
+            "total_water_volume_liters": 0.0,
+            "water_conserved_via_weather_liters": 0.0,
             "plans": [],
             "message": "No registered fields found for this farmer.",
         }
 
+    # Duplicate schedule prevention: check irrigation events within last 6 hours
+    six_hours_ago = datetime.now(timezone.utc) - timedelta(hours=6)
+    recent_rows = (
+        db.query(IrrigationHistory)
+        .filter(
+            IrrigationHistory.farmer_id == farmer.farmer_id,
+            IrrigationHistory.started_at >= six_hours_ago,
+            IrrigationHistory.status.in_(["Running", "Completed", "Starting"]),
+        )
+        .all()
+    )
+    active_valve_ids = {r.field_id for r in recent_rows if r.status in ("Running", "Starting")}
+    recently_irrigated_ids = {r.field_id for r in recent_rows if r.status == "Completed"}
+
     field_predictions = []
     for f in fields:
+        await WeatherService.ensure_fresh_weather_for_field(db, f)
         res = predict_for_field(db=db, field_id=f.field_id, current_farmer=farmer, include_schedule=False)
+        feats = res.get("input_features") or {}
         field_predictions.append({
             "field": f,
-            "requires_irrigation": (res["prediction"] == 1),
-            "recommended_volume_liters": res["recommended_volume_liters"],
-            "soil_moisture_pct": res["input_features"].get("soil_moisture_pct", 40.0),
-            "rain_prob_pct": res["input_features"].get("weather_rainfall_prob_pct", 15.0),
+            "requires_irrigation": res.get("irrigation_required", res.get("prediction") == 1),
+            "recommended_volume_liters": res.get("predicted_water_quantity_liters"),
+            "ml_predicted_volume_liters": res.get("ml_predicted_volume_liters"),
+            "actual_recorded_water_7d_liters": res.get("actual_recorded_water_7d_liters"),
+            "irrigation_frequency_7d": feats.get("irrigation_frequency_7d", 0),
+            "soil_moisture_pct": feats.get("actual_soil_moisture_pct"),
+            "min_threshold_pct": feats.get("min_threshold_pct"),
+            "max_threshold_pct": feats.get("max_threshold_pct"),
+            "rain_prob_pct": feats.get("weather_rainfall_prob_pct") if feats.get("has_weather_data") else None,
+            "expected_precipitation_mm": feats.get("expected_precipitation_mm") if feats.get("has_weather_data") else None,
+            "temperature_c": feats.get("weather_temperature_c") if feats.get("has_weather_data") else None,
+            "et0_mm": feats.get("reference_evapotranspiration_et0_mm"),
+            "etc_mm": feats.get("crop_evapotranspiration_etc_mm"),
+            "weather_consideration": res.get("weather_consideration"),
+            "has_weather_data": feats.get("has_weather_data", False),
+            "insufficient_data": res.get("insufficient_data", False),
+            "insufficient_reasons": res.get("insufficient_reasons", []),
+            "reading_is_stale": res.get("reading_is_stale", False),
+            "reading_age_hours": res.get("reading_age_hours"),
+            "reading_timestamp": res.get("reading_timestamp"),
+            "reading_is_simulated": res.get("reading_is_simulated"),
+            "input_freshness": res.get("input_freshness", "unknown"),
             "crop_growth_stage": f.growth_stage,
+            "model_used": res.get("model_used", "AgronomicRuleEngine"),
+            "model_version": res.get("model_version"),
+            "ml_available": res.get("ml_available", False),
+            "confidence_pct": res.get("confidence_pct"),
+            "fallback_reason": res.get("fallback_reason"),
+            "prediction_timestamp": res.get("prediction_timestamp"),
         })
 
-    return optimize_irrigation_schedule(field_predictions)
+    return optimize_irrigation_schedule(
+        field_predictions,
+        recently_irrigated_field_ids=recently_irrigated_ids,
+        active_valve_field_ids=active_valve_ids,
+    )
 
 
 # ============================================================================
-# 5. Dataset Preview & Info (Legacy Compatibility)
+# 5. Dataset & Model Metadata Endpoints
 # ============================================================================
 
 @router.get("/dataset/summary")
@@ -323,19 +481,30 @@ def download_ml_dataset_csv():
 @router.get("/model/status")
 def get_model_status():
     meta = get_model_metadata()
+    artifacts = get_artifact_status()
     if meta.get("status") != "trained":
-        return {"trained": False, "message": "Model has not been trained yet. Trigger POST /api/ml/train to train."}
+        return {
+            "trained": False,
+            "artifacts": artifacts,
+            "message": "Model has not been trained yet. Trigger POST /api/ml/train to train.",
+        }
     best_metrics = meta.get("best_model_metrics", {})
+    prod_reg = meta.get("production_registry") or {}
     return {
         "trained": True,
         "best_model": meta.get("best_model"),
         "best_volume_model": meta.get("best_volume_model"),
+        "model_version": prod_reg.get("version", "1"),
         "trained_at": meta.get("trained_at"),
+        "training_started_at": meta.get("training_started_at"),
+        "training_completed_at": meta.get("training_completed_at"),
+        "duration_seconds": meta.get("duration_seconds"),
         "accuracy": best_metrics.get("accuracy"),
         "f1_score": best_metrics.get("f1_score"),
         "precision": best_metrics.get("precision"),
         "recall": best_metrics.get("recall"),
         "roc_auc": best_metrics.get("roc_auc"),
+        "artifacts": artifacts,
     }
 
 
@@ -344,16 +513,34 @@ def get_model_metrics():
     meta = get_model_metadata()
     if meta.get("status") != "trained":
         raise HTTPException(status_code=404, detail="Model is not trained yet. Trigger POST /api/ml/train first.")
+    training_history = []
+    if TRAINING_HISTORY_PATH.exists():
+        try:
+            training_history = json.loads(TRAINING_HISTORY_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            training_history = []
+
     return {
         "best_model": meta.get("best_model"),
         "best_volume_model": meta.get("best_volume_model"),
         "trained_at": meta.get("trained_at"),
+        "training_started_at": meta.get("training_started_at"),
+        "training_completed_at": meta.get("training_completed_at"),
+        "duration_seconds": meta.get("duration_seconds"),
+        "model_selection_explanation": meta.get("model_selection_explanation"),
         "dataset_summary": meta.get("dataset_summary", {}),
+        "features": meta.get("features", {}),
         "best_model_metrics": meta.get("best_model_metrics"),
+        "best_volume_metrics": meta.get("best_volume_metrics", {}),
         "model_comparison": meta.get("model_comparison", []),
         "regressor_comparison": meta.get("regressor_comparison", []),
         "feature_importance": meta.get("feature_importance", []),
         "production_registry": meta.get("production_registry"),
+        "volume_registry": meta.get("volume_registry"),
+        "artifact_availability": meta.get("artifact_availability", get_artifact_status()),
+        "training_history": training_history,
+        "lstm_limitations": meta.get("lstm_limitations"),
+        "target_variables": meta.get("target_variables"),
     }
 
 
@@ -363,7 +550,9 @@ def get_model_info():
         "all_features": FEATURE_COLUMNS,
         "numerical_features": NUMERICAL_FEATURES,
         "categorical_features": CATEGORICAL_FEATURES,
+        "feature_groups": FEATURE_GROUPS,
         "classifiers_evaluated": ["RandomForest", "GradientBoosting", "DecisionTree", "LogisticRegression", "LSTM"],
         "regressors_evaluated": ["GradientBoostingRegressor", "RandomForestRegressor", "LinearRegression"],
-        "mlflow_experiment": "KrishiJal-Smart-Irrigation",
+        "mlflow_experiments": ALL_EXPERIMENTS,
+        "artifacts": get_artifact_status(),
     }

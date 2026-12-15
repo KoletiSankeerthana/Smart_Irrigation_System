@@ -55,7 +55,11 @@ export const WeatherCard: React.FC<WeatherCardProps> = ({
               : 'bg-teal-50 text-teal-800 border-teal-200'
           }`}>
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            {isLive ? 'OpenWeatherMap (Live)' : `Weather Service (${provider === 'agronomic_fallback_v1' ? 'Agronomic Engine' : provider})`}
+            {provider === 'openweathermap'
+              ? 'OpenWeatherMap (Live)'
+              : provider === 'open-meteo'
+                ? 'Open-Meteo (Live)'
+                : `Weather Service (${provider})`}
           </span>
 
           {onRefresh && (
@@ -172,7 +176,7 @@ export const WeatherCard: React.FC<WeatherCardProps> = ({
                   }`}>
                     {day.rainProb}%
                   </span>
-                  <span className="font-bold text-slate-800 text-[11px] w-12 text-right">
+                  <span className="font-bold text-slate-800 text-[11px] whitespace-nowrap text-right font-mono min-w-[84px]">
                     {day.tempMax}° / {day.tempMin}°
                   </span>
                 </div>

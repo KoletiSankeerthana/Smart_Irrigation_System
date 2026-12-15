@@ -14,6 +14,11 @@
 const fs = require('fs');
 const path = require('path');
 
+if (process.platform !== 'win32') {
+  console.log('[patch-onedrive] Non-Windows platform detected; skipping OneDrive NTFS patch.');
+  process.exit(0);
+}
+
 const TARGET_FILES = [
   path.join(__dirname, '..', 'node_modules', 'next', 'dist', 'lib', 'recursive-delete.js'),
   path.join(__dirname, '..', 'infosys_project', 'node_modules', 'next', 'dist', 'lib', 'recursive-delete.js'),
@@ -104,4 +109,17 @@ TARGET_FILES.forEach((filePath) => {
 
 if (patchedAny) {
   console.log('[patch-onedrive] Next.js OneDrive readlink EINVAL patch is active.');
+}
+
+// Clear stale OneDrive-synced .next cache before `npm run dev` starts to prevent startup hangs
+if (process.env.npm_lifecycle_event === 'predev') {
+  const nextDir = path.join(__dirname, '..', '.next');
+  if (fs.existsSync(nextDir)) {
+    try {
+      fs.rmSync(nextDir, { recursive: true, force: true, maxRetries: 2, retryDelay: 150 });
+      console.log('[patch-onedrive] Cleared stale .next cache for clean startup.');
+    } catch (err) {
+      console.warn('[patch-onedrive] Could not clear .next cache:', err.message);
+    }
+  }
 }

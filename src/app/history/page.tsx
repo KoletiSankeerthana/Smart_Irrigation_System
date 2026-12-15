@@ -1,149 +1,187 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { DashboardShell } from '@/components/layout/DashboardShell';
-import { 
-  History, 
-  Download, 
-  Calendar, 
-  Filter, 
-  Search, 
-  Droplet, 
-  Sprout, 
-  Gauge, 
-  CheckCircle2, 
-  Clock, 
-  Sparkles, 
-  ArrowUpDown, 
+import {
+  History,
+  Download,
+  Search,
+  Droplet,
+  Sprout,
+  Clock,
+  ArrowUpDown,
   RotateCcw,
-  SlidersHorizontal,
-  ChevronDown,
-  Layers,
   Info,
   CalendarDays,
-  Database
+  Database,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
-import { HISTORICAL_ACTIVITIES } from '@/lib/mockData';
+import { apiService } from '@/lib/apiService';
 import { fieldDataService } from '@/lib/fieldDataService';
 import { HistoricalAnalyticsSection } from '@/components/analytics/HistoricalAnalyticsSection';
-import { HistoricalIrrigationActivity } from '@/types';
+import { useTranslation } from '@/lib/languageContext';
+
+interface IrrigationRecordRow {
+  id: string;
+  fieldId: string;
+  fieldName: string;
+  cropName: string;
+  irrigationDate: string;
+  startTime: string;
+  startedAtIso: string;
+  durationMinutes: number;
+  waterVolumeLiters: number | null;
+  status: string;
+  sourceLabel: string;
+  mode: string;
+  soilMoistureBefore: number | null;
+  valveZone: string;
+}
 
 export default function IrrigationHistoryPage() {
-  const [activities, setActivities] = useState<HistoricalIrrigationActivity[]>(HISTORICAL_ACTIVITIES);
-  const [dbSyncCount, setDbSyncCount] = useState<number>(0);
+  const { t, localizeCrop } = useTranslation();
+  const [records, setRecords] = useState<IrrigationRecordRow[]>([]);
+  const [fieldsList, setFieldsList] = useState<Array<{ id: string; name: string; cropName: string }>>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [fieldFilter, setFieldFilter] = useState('all');
   const [cropFilter, setCropFilter] = useState('all');
-  const [methodFilter, setMethodFilter] = useState('all');
-  const [dateFilter, setDateFilter] = useState('all');
-  const [customDate, setCustomDate] = useState('');
+  const [periodFilter, setPeriodFilter] = useState<'all' | 'daily' | 'weekly' | 'monthly' | 'custom'>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    const loadHistoricalFromDb = async () => {
-      try {
-        const records = await fieldDataService.fetchHistoricalSensorReadings();
-        if (records && records.length > 0) {
-          setDbSyncCount(records.length);
-          const mappedFromDb: HistoricalIrrigationActivity[] = records.map((r: any) => ({
-            id: r.reading_id,
-            date: r.reading_timestamp ? r.reading_timestamp.slice(0, 16).replace('T', ' ') : 'Recent',
-            fieldName: r.field_id === 'fld-01' ? 'Field 1 – Rice' : r.field_id === 'fld-02' ? 'Field 2 – Wheat' : 'Field 3 – Cotton',
-            fieldId: r.field_id,
-            cropName: r.field_id === 'fld-01' ? 'Rice (Basmati)' : r.field_id === 'fld-02' ? 'Wheat (Sharbati)' : 'Cotton (Bt Hybrid)',
-            cropType: r.field_id === 'fld-01' ? 'Rice' : r.field_id === 'fld-02' ? 'Wheat' : 'Cotton',
-            durationMinutes: 45,
-            waterAppliedLiters: Math.round(r.soil_moisture * 30),
-            method: 'Drip',
-            efficiencyScore: Math.min(99, Math.max(85, Math.round(100 - (100 - r.soil_moisture) * 0.15))),
-            triggerType: r.is_simulated ? 'Simulated Telemetry' : 'IoT Hardware Log',
-            soilMoistureBefore: Math.max(15, Math.round(r.soil_moisture - 18)),
-            soilMoistureAfter: Math.round(r.soil_moisture),
-          }));
-          setActivities(mappedFromDb);
-        }
-      } catch {
-        setActivities(HISTORICAL_ACTIVITIES);
-      }
-    };
-    loadHistoricalFromDb();
-  }, []);
+  const loadHistory = useCallback(async () => {
+    if (startDate && endDate && startDate > endDate) {
+      setError(t.historyPage.invalidDateRange);
+      setLoading(false);
+      return;
+    }
 
-  // Extract unique fields, crops, and methods for filter dropdowns
-  const uniqueFields = useMemo(() => {
-    return Array.from(new Set(activities.map(a => a.fieldName)));
-  }, [activities]);
+    setLoading(true);
+    setError(null);
+    try {
+      const [historyRows, ownedFields] = await Promise.all([
+        apiService.irrigation.getHistory({
+          fieldId: fieldFilter !== 'all' ? fieldFilter : undefined,
+          period: periodFilter === 'custom' ? 'all' : periodFilter,
+          startDate: startDate ? `${startDate}T00:00:00Z` : undefined,
+          endDate: endDate ? `${endDate}T23:59:59Z` : undefined,
+          limit: 200,
+        }),
+        fieldDataService.fetchFieldsFromBackend().catch(() => []),
+      ]);
+
+      if (Array.isArray(ownedFields) && ownedFields.length > 0) {
+        setFieldsList(ownedFields.map((f: any) => ({ id: f.id, name: f.name, cropName: f.cropName })));
+      }
+
+      const mapped: IrrigationRecordRow[] = (historyRows || []).map((r: any) => {
+        const dt = r.started_at ? new Date(r.started_at) : null;
+        const dateStr = dt && !Number.isNaN(dt.getTime()) ? dt.toISOString().slice(0, 10) : t.soil.unavailableValue;
+        const timeStr =
+          dt && !Number.isNaN(dt.getTime())
+            ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : t.soil.unavailableValue;
+
+        const sourceLabel =
+          r.source_label ||
+          (r.mode === 'physical_iot'
+            ? `Physical IoT Valve${r.hardware_controller_id ? ` (${r.hardware_controller_id})` : ''}`
+            : `Simulated Valve (${r.trigger_type || 'Manual'})`);
+
+        return {
+          id: String(r.id),
+          fieldId: r.field_id,
+          fieldName: r.field_name,
+          cropName: r.crop_name || 'Crop',
+          irrigationDate: dateStr,
+          startTime: timeStr,
+          startedAtIso: r.started_at || '',
+          durationMinutes: Number(r.duration_minutes || 0),
+          waterVolumeLiters:
+            typeof r.water_volume_liters === 'number' ? Number(r.water_volume_liters) : null,
+          status: r.status || 'Recorded',
+          sourceLabel,
+          mode: r.mode || 'simulation',
+          soilMoistureBefore:
+            typeof r.soil_moisture_before === 'number' ? Number(r.soil_moisture_before) : null,
+          valveZone: r.valve_zone || '',
+        };
+      });
+
+      setRecords(mapped);
+    } catch (err: any) {
+      setError(err?.message || 'Could not load irrigation history from PostgreSQL.');
+      setRecords([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [fieldFilter, periodFilter, startDate, endDate, t.historyPage.invalidDateRange, t.soil.unavailableValue]);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
 
   const uniqueCrops = useMemo(() => {
-    return Array.from(new Set(activities.map(a => a.cropName.split(' ')[0])));
-  }, [activities]);
+    return Array.from(new Set(records.map((r) => r.cropName).filter(Boolean)));
+  }, [records]);
 
-  const uniqueMethods = useMemo(() => {
-    return Array.from(new Set(activities.map(a => a.method)));
-  }, [activities]);
+  const filteredRecords = useMemo(() => {
+    return records
+      .filter((item) => {
+        const q = searchQuery.trim().toLowerCase();
+        const matchesSearch =
+          !q ||
+          item.fieldName.toLowerCase().includes(q) ||
+          item.cropName.toLowerCase().includes(q) ||
+          item.status.toLowerCase().includes(q) ||
+          item.sourceLabel.toLowerCase().includes(q);
+        const matchesCrop = cropFilter === 'all' || item.cropName === cropFilter;
+        return matchesSearch && matchesCrop;
+      })
+      .sort((a, b) => {
+        const ta = new Date(a.startedAtIso).getTime() || 0;
+        const tb = new Date(b.startedAtIso).getTime() || 0;
+        return sortOrder === 'desc' ? tb - ta : ta - tb;
+      });
+  }, [records, searchQuery, cropFilter, sortOrder]);
 
-  // Filter and Sort logic
-  const filteredActivities = useMemo(() => {
-    return activities.filter(item => {
-      // Search query filter
-      const matchesSearch = 
-        item.fieldName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.cropName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.method.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (item.triggerType && item.triggerType.toLowerCase().includes(searchQuery.toLowerCase()));
+  const meteredRows = filteredRecords.filter((r) => r.waterVolumeLiters !== null);
+  const totalMeteredLiters = meteredRows.reduce((sum, r) => sum + (r.waterVolumeLiters || 0), 0);
+  const hasAnyMetered = meteredRows.length > 0;
+  const hasUnmeteredRows = filteredRecords.some((r) => r.waterVolumeLiters === null);
+  const avgDuration =
+    filteredRecords.length > 0
+      ? Math.round(
+          filteredRecords.reduce((sum, r) => sum + r.durationMinutes, 0) / filteredRecords.length
+        )
+      : 0;
 
-      // Field filter
-      const matchesField = fieldFilter === 'all' || item.fieldName === fieldFilter;
-
-      // Crop filter
-      const matchesCrop = cropFilter === 'all' || item.cropName.toLowerCase().includes(cropFilter.toLowerCase());
-
-      // Method filter
-      const matchesMethod = methodFilter === 'all' || item.method.toLowerCase() === methodFilter.toLowerCase();
-
-      // Date filter
-      let matchesDate = true;
-      if (dateFilter === 'custom' && customDate) {
-        matchesDate = item.date.startsWith(customDate);
-      } else if (dateFilter === 'today') {
-        matchesDate = item.date.startsWith('2026-11-05') || item.date.startsWith('2026-11-13');
-      } else if (dateFilter === '7days') {
-        matchesDate = item.date >= '2026-11-06';
-      } else if (dateFilter === '30days') {
-        matchesDate = item.date >= '2026-10-14';
-      }
-
-      return matchesSearch && matchesField && matchesCrop && matchesMethod && matchesDate;
-    }).sort((a, b) => {
-      const dateA = new Date(a.date.replace(' ', 'T')).getTime();
-      const dateB = new Date(b.date.replace(' ', 'T')).getTime();
-      return sortOrder === 'desc' ? dateB - dateA : dateA - dateB;
-    });
-  }, [activities, searchQuery, fieldFilter, cropFilter, methodFilter, dateFilter, customDate, sortOrder]);
-
-  // Aggregate metrics
-  const totalWaterUsedLiters = filteredActivities.reduce((acc, curr) => acc + curr.waterAppliedLiters, 0);
-  const avgEfficiency = filteredActivities.length > 0 
-    ? Math.round(filteredActivities.reduce((acc, curr) => acc + curr.efficiencyScore, 0) / filteredActivities.length)
-    : 0;
-  const estimatedWaterSavedLiters = Math.round(totalWaterUsedLiters * 0.36); // ~36% saved vs flood
-
-  // Reset all filters
   const handleResetFilters = () => {
     setSearchQuery('');
     setFieldFilter('all');
     setCropFilter('all');
-    setMethodFilter('all');
-    setDateFilter('all');
-    setCustomDate('');
+    setPeriodFilter('all');
+    setStartDate('');
+    setEndDate('');
   };
 
-  // CSV Export handler
   const handleExportCSV = () => {
-    const headers = ['Activity ID,Timestamp,Field Name,Crop Cultivar,Irrigation Method,Duration (Minutes),Water Applied (Liters),Efficiency Score (%),Trigger Type\n'];
-    const rows = filteredActivities.map(a => 
-      `"${a.id}","${a.date}","${a.fieldName}","${a.cropName}","${a.method}","${a.durationMinutes}","${a.waterAppliedLiters}","${a.efficiencyScore}%","${a.triggerType || 'Automated'}"`
+    if (filteredRecords.length === 0) return;
+    const headers = [
+      'Activity ID,Date,Start Time,Field Name,Crop,Duration (Minutes),Water Quantity (Liters),Status,Record Source\n',
+    ];
+    const rows = filteredRecords.map(
+      (r) =>
+        `"${r.id}","${r.irrigationDate}","${r.startTime}","${r.fieldName}","${r.cropName}","${r.durationMinutes}","${
+          r.waterVolumeLiters !== null ? r.waterVolumeLiters : 'Unavailable'
+        }","${r.status}","${r.sourceLabel}"`
     );
     const blob = new Blob([headers.join('') + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -153,28 +191,17 @@ export default function IrrigationHistoryPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    setExportNotice('Irrigation history CSV exported successfully.');
+    URL.revokeObjectURL(url);
+    setExportNotice('Irrigation history CSV exported.');
     setTimeout(() => setExportNotice(null), 3500);
   };
 
-  // Efficiency badge styling
-  const getEfficiencyBadge = (score: number) => {
-    if (score >= 95) {
-      return {
-        bg: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-        label: 'Optimal',
-      };
-    } else if (score >= 90) {
-      return {
-        bg: 'bg-teal-100 text-teal-800 border-teal-200',
-        label: 'High',
-      };
-    } else {
-      return {
-        bg: 'bg-blue-100 text-blue-800 border-blue-200',
-        label: 'Good',
-      };
-    }
+  const getStatusBadgeClass = (st: string) => {
+    const low = st.toLowerCase();
+    if (low === 'completed') return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    if (low === 'running' || low === 'starting') return 'bg-blue-100 text-blue-800 border-blue-200';
+    if (low === 'stopped') return 'bg-amber-100 text-amber-800 border-amber-200';
+    return 'bg-red-100 text-red-800 border-red-200';
   };
 
   return (
@@ -188,350 +215,266 @@ export default function IrrigationHistoryPage() {
                 <History className="h-5 w-5" />
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                Irrigation History & Water Audit Logs
+                {t.historyPage.pageTitle}
               </h1>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                <Sparkles className="h-3 w-3 text-emerald-600" />
-                Audit Trail Active
-              </span>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Historical ledger of automated AI and manual irrigation cycles, water volumes applied, and efficiency metrics across all registered fields
-            </p>
+            <p className="text-xs text-slate-500 mt-1">{t.historyPage.pageSubtitle}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
             <button
+              onClick={loadHistory}
+              disabled={loading}
+              className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              <span>{t.actions.refresh}</span>
+            </button>
+            <button
               onClick={handleExportCSV}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-800 to-teal-800 hover:from-emerald-900 hover:to-teal-900 text-white text-xs font-bold shadow-md shadow-emerald-950/20 transition-all transform active:scale-95"
+              disabled={filteredRecords.length === 0}
+              className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-800 to-teal-800 hover:from-emerald-900 hover:to-teal-900 text-white text-xs font-bold shadow-md disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
-              <span>Export CSV</span>
+              <span>{t.historyPage.exportCsvBtn}</span>
             </button>
           </div>
         </div>
 
-        {/* Demo Data Notice Banner */}
-        <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-2xl p-4 flex items-start gap-3 text-xs text-slate-700">
-          <Info className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
-          <div className="leading-relaxed">
-            <span className="font-bold text-emerald-900">Demonstration Data Notice: </span>
-            Showing historical telemetry cycles collected from IoT solenoid valves, smart moisture probes, and AI predictive irrigation schedules.
+        {/* Authentic Unmetered Volume Notice */}
+        {hasUnmeteredRows && (
+          <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-900">
+            <Info className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="leading-relaxed">{t.historyPage.noWaterVolumeBanner}</div>
           </div>
-        </div>
+        )}
 
-        {/* Export Success Notification */}
         {exportNotice && (
-          <div className="p-3.5 rounded-xl bg-emerald-800 text-white text-xs font-semibold flex items-center gap-2 animate-in fade-in shadow-md">
+          <div className="p-3.5 rounded-xl bg-emerald-800 text-white text-xs font-semibold flex items-center gap-2 shadow-md">
             <CheckCircle2 className="h-4 w-4 text-emerald-300" />
             <span>{exportNotice}</span>
           </div>
         )}
 
-        {/* PostgreSQL Historical Data Insights & Analytics Section */}
-        <HistoricalAnalyticsSection />
+        {error && (
+          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button onClick={loadHistory} className="px-3 py-1.5 rounded-xl bg-red-700 text-white font-bold">
+              {t.actions.refresh}
+            </button>
+          </div>
+        )}
 
-        {/* Aggregate KPI Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Authentic Aggregate KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-soft">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Irrigation Cycles</span>
+              <span className="text-xs font-bold text-slate-500">{t.historyPage.totalCyclesRecorded}</span>
               <div className="h-8 w-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
-                <Clock className="h-4 w-4" />
+                <Database className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-2">
-              <span className="text-2xl font-black text-slate-900">{filteredActivities.length}</span>
-              <span className="text-xs text-slate-500 font-medium ml-1">Runs recorded</span>
+              <span className="text-2xl font-black text-slate-900">
+                {loading ? '...' : filteredRecords.length}
+              </span>
             </div>
-            <p className="text-[11px] text-emerald-700 font-semibold mt-1">
-              Active season log
-            </p>
           </div>
 
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-soft">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Total Water Applied</span>
+              <span className="text-xs font-bold text-slate-500">{t.historyPage.meteredWaterVolume}</span>
               <div className="h-8 w-8 rounded-lg bg-blue-100 text-blue-800 flex items-center justify-center">
                 <Droplet className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-2">
               <span className="text-2xl font-black text-slate-900">
-                {(totalWaterUsedLiters / 1000).toFixed(1)}k
+                {loading ? '...' : hasAnyMetered ? `${totalMeteredLiters.toLocaleString()} ${t.common.liters}` : t.soil.unavailableValue}
               </span>
-              <span className="text-xs text-slate-500 font-medium ml-1">Liters</span>
             </div>
-            <p className="text-[11px] text-slate-500 mt-1">
-              {totalWaterUsedLiters.toLocaleString()} Liters total
-            </p>
           </div>
 
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-soft">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Avg. Water Efficiency</span>
+              <span className="text-xs font-bold text-slate-500">{t.historyPage.avgCycleDuration}</span>
               <div className="h-8 w-8 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center">
-                <Gauge className="h-4 w-4" />
+                <Clock className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-2">
-              <span className="text-2xl font-black text-slate-900">{avgEfficiency}%</span>
-              <span className="text-xs text-slate-500 font-medium ml-1">Root uptake</span>
-            </div>
-            <p className="text-[11px] text-teal-700 font-semibold mt-1">
-              High Precision Drip Rate
-            </p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-soft">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Estimated Water Saved</span>
-              <div className="h-8 w-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
-                <Sparkles className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-2">
-              <span className="text-2xl font-black text-emerald-800">
-                ~{(estimatedWaterSavedLiters / 1000).toFixed(1)}k
+              <span className="text-2xl font-black text-slate-900">
+                {loading ? '...' : filteredRecords.length > 0 ? `${avgDuration} ${t.common.minutes}` : t.soil.unavailableValue}
               </span>
-              <span className="text-xs text-slate-500 font-medium ml-1">Liters</span>
             </div>
-            <p className="text-[11px] text-emerald-700 font-semibold mt-1">
-              vs Traditional Flood Irrigation
-            </p>
           </div>
         </div>
 
         {/* Search & Filter Toolbar */}
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-soft space-y-3">
           <div className="flex flex-col lg:flex-row gap-3">
-            {/* Search Input */}
             <div className="flex-1 relative">
               <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search history by field, crop, method or trigger..."
-                className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-hidden focus:border-emerald-600 bg-slate-50/60 text-slate-900 placeholder:text-slate-400"
+                placeholder={t.historyPage.searchPlaceholder}
+                className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-hidden focus:border-emerald-600 bg-slate-50/60 text-slate-900"
               />
             </div>
 
-            {/* Filter Controls Row */}
             <div className="flex flex-wrap items-center gap-2">
-              {/* Field Filter */}
               <select
                 value={fieldFilter}
                 onChange={(e) => setFieldFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white focus:outline-hidden focus:border-emerald-600"
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white"
               >
-                <option value="all">All Fields ({uniqueFields.length})</option>
-                {uniqueFields.map(fld => (
-                  <option key={fld} value={fld}>{fld}</option>
+                <option value="all">{t.historyPage.allFields}</option>
+                {fieldsList.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
                 ))}
               </select>
 
-              {/* Crop Filter */}
               <select
                 value={cropFilter}
                 onChange={(e) => setCropFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white focus:outline-hidden focus:border-emerald-600"
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white"
               >
-                <option value="all">All Crops</option>
-                {uniqueCrops.map(crop => (
-                  <option key={crop} value={crop}>{crop}</option>
+                <option value="all">{t.historyPage.allCrops}</option>
+                {uniqueCrops.map((crop) => (
+                  <option key={crop} value={crop}>
+                    {localizeCrop(crop)}
+                  </option>
                 ))}
               </select>
 
-              {/* Method Filter */}
               <select
-                value={methodFilter}
-                onChange={(e) => setMethodFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white focus:outline-hidden focus:border-emerald-600"
+                value={periodFilter}
+                onChange={(e) => {
+                  const val = e.target.value as any;
+                  setPeriodFilter(val);
+                  if (val !== 'custom') {
+                    setStartDate('');
+                    setEndDate('');
+                  }
+                }}
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white"
               >
-                <option value="all">All Methods</option>
-                {uniqueMethods.map(m => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
+                <option value="all">{t.soil.periodAll}</option>
+                <option value="daily">{t.soil.periodDaily}</option>
+                <option value="weekly">{t.soil.periodWeekly}</option>
+                <option value="monthly">{t.soil.periodMonthly}</option>
+                <option value="custom">{t.historyPage.dateCustom}</option>
               </select>
 
-              {/* Date Filter Preset */}
-              <select
-                value={dateFilter}
-                onChange={(e) => setDateFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white focus:outline-hidden focus:border-emerald-600"
-              >
-                <option value="all">All Dates</option>
-                <option value="today">Today</option>
-                <option value="7days">Last 7 Days</option>
-                <option value="30days">Last 30 Days</option>
-                <option value="custom">Custom Date</option>
-              </select>
-
-              {/* Custom Date Input */}
-              {dateFilter === 'custom' && (
-                <input
-                  type="date"
-                  value={customDate}
-                  onChange={(e) => setCustomDate(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white focus:outline-hidden focus:border-emerald-600"
-                />
+              {periodFilter === 'custom' && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    aria-label={t.historyPage.dateFromLabel}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white"
+                  />
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    aria-label={t.historyPage.dateToLabel}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white"
+                  />
+                </div>
               )}
 
-              {/* Sort Order Toggle */}
               <button
-                onClick={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-colors"
-                title="Toggle Date Sort Order"
+                onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50"
               >
                 <ArrowUpDown className="h-3.5 w-3.5 text-slate-500" />
-                <span>{sortOrder === 'desc' ? 'Newest First' : 'Oldest First'}</span>
+                <span>{sortOrder === 'desc' ? t.historyPage.sortNewest : t.historyPage.sortOldest}</span>
               </button>
 
-              {/* Reset Filters Button */}
-              {(searchQuery || fieldFilter !== 'all' || cropFilter !== 'all' || methodFilter !== 'all' || dateFilter !== 'all') && (
+              {(searchQuery || fieldFilter !== 'all' || cropFilter !== 'all' || periodFilter !== 'all') && (
                 <button
                   onClick={handleResetFilters}
-                  className="flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
-                  title="Reset all search filters"
+                  className="flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Reset</span>
+                  <span>{t.historyPage.resetFilters}</span>
                 </button>
               )}
             </div>
           </div>
-
-          <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-            <span>
-              Showing <strong>{filteredActivities.length}</strong> of {activities.length} irrigation runs
-              {dbSyncCount > 0 && (
-                <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                  <Database className="h-2.5 w-2.5" />
-                  PostgreSQL Historical Stream
-                </span>
-              )}
-            </span>
-            <span className="text-[11px] text-slate-400">
-              KrishiJal Telemetry Service v1.2
-            </span>
-          </div>
         </div>
 
-        {/* Irrigation History Table (Desktop & Tablet) */}
+        {/* Desktop Table */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-soft overflow-hidden hidden md:block">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
-                  <th className="py-3.5 px-4">Date & Time</th>
-                  <th className="py-3.5 px-4">Field / Plot</th>
-                  <th className="py-3.5 px-4">Crop Name</th>
-                  <th className="py-3.5 px-4">Irrigation Method</th>
-                  <th className="py-3.5 px-4">Duration</th>
-                  <th className="py-3.5 px-4">Water Applied</th>
-                  <th className="py-3.5 px-4">Moisture Impact</th>
-                  <th className="py-3.5 px-4 text-right">Water Efficiency</th>
+                  <th className="py-3.5 px-4">{t.historyPage.colDate}</th>
+                  <th className="py-3.5 px-4">{t.historyPage.colStartTime}</th>
+                  <th className="py-3.5 px-4">{t.historyPage.colFieldCrop}</th>
+                  <th className="py-3.5 px-4">{t.fields.cropVarietyLabel}</th>
+                  <th className="py-3.5 px-4">{t.historyPage.colDuration}</th>
+                  <th className="py-3.5 px-4">{t.historyPage.colWaterApplied}</th>
+                  <th className="py-3.5 px-4">{t.historyPage.colStatus}</th>
+                  <th className="py-3.5 px-4">{t.historyPage.colSource}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {filteredActivities.length > 0 ? (
-                  filteredActivities.map((act) => {
-                    const eff = getEfficiencyBadge(act.efficiencyScore);
-                    return (
-                      <tr key={act.id} className="hover:bg-slate-50/80 transition-colors">
-                        {/* Date & Time */}
-                        <td className="py-3.5 px-4 font-mono text-[11px] text-slate-800">
-                          <div className="flex items-center gap-1.5 font-semibold">
-                            <CalendarDays className="h-3.5 w-3.5 text-emerald-700" />
-                            <span>{act.date}</span>
-                          </div>
-                          {act.triggerType && (
-                            <span className="text-[10px] text-slate-400 block font-sans">
-                              {act.triggerType}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Field Name */}
-                        <td className="py-3.5 px-4">
-                          <span className="font-bold text-slate-900 block">{act.fieldName}</span>
-                          <span className="text-[10px] text-slate-400 font-mono">{act.fieldId || 'Sector Plot'}</span>
-                        </td>
-
-                        {/* Crop Name */}
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-1.5">
-                            <Sprout className="h-3.5 w-3.5 text-emerald-600" />
-                            <span className="font-semibold text-slate-800">{act.cropName}</span>
-                          </div>
-                        </td>
-
-                        {/* Irrigation Method */}
-                        <td className="py-3.5 px-4">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200/80 text-[11px] font-semibold">
-                            {act.method}
-                          </span>
-                        </td>
-
-                        {/* Duration */}
-                        <td className="py-3.5 px-4 text-slate-700 font-semibold">
-                          <div className="flex items-center gap-1">
-                            <Clock className="h-3 w-3 text-slate-400" />
-                            <span>{act.durationMinutes} mins</span>
-                          </div>
-                        </td>
-
-                        {/* Water Applied */}
-                        <td className="py-3.5 px-4 font-bold text-slate-900">
-                          <div className="flex items-center gap-1 text-blue-900">
-                            <Droplet className="h-3.5 w-3.5 text-blue-600 fill-blue-500/20" />
-                            <span>{act.waterAppliedLiters.toLocaleString()} L</span>
-                          </div>
-                        </td>
-
-                        {/* Moisture Impact */}
-                        <td className="py-3.5 px-4 text-slate-600">
-                          {act.soilMoistureBefore !== undefined && act.soilMoistureAfter !== undefined ? (
-                            <div className="flex items-center gap-1.5 text-[11px]">
-                              <span className="text-amber-700 font-bold">{act.soilMoistureBefore}%</span>
-                              <span className="text-slate-400">→</span>
-                              <span className="text-emerald-700 font-bold">{act.soilMoistureAfter}%</span>
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 text-[11px]">Optimal Hydration</span>
-                          )}
-                        </td>
-
-                        {/* Water Usage Efficiency */}
-                        <td className="py-3.5 px-4 text-right">
-                          <div className="inline-flex flex-col items-end">
-                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold text-[11px] border ${eff.bg}`}>
-                              <CheckCircle2 className="h-3 w-3" />
-                              <span>{act.efficiencyScore}% {eff.label}</span>
-                            </span>
-                            <div className="w-16 bg-slate-100 rounded-full h-1 mt-1 overflow-hidden">
-                              <div
-                                className="bg-emerald-600 h-full rounded-full"
-                                style={{ width: `${act.efficiencyScore}%` }}
-                              />
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
+                {!loading && filteredRecords.length > 0 ? (
+                  filteredRecords.map((act) => (
+                    <tr key={act.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-slate-800">
+                        <div className="flex items-center gap-1.5 font-semibold">
+                          <CalendarDays className="h-3.5 w-3.5 text-emerald-700" />
+                          <span>{act.irrigationDate}</span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-slate-700">{act.startTime}</td>
+                      <td className="py-3.5 px-4">
+                        <span className="font-bold text-slate-900 block">{act.fieldName}</span>
+                        <span className="text-[10px] text-slate-400 font-mono">{act.valveZone || act.fieldId}</span>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-1.5">
+                          <Sprout className="h-3.5 w-3.5 text-emerald-600" />
+                          <span className="font-semibold text-slate-800">{localizeCrop(act.cropName)}</span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700 font-semibold">
+                        {act.durationMinutes} {t.common.minutes}
+                      </td>
+                      <td className="py-3.5 px-4 font-bold">
+                        {act.waterVolumeLiters !== null ? (
+                          <span className="text-blue-900">{act.waterVolumeLiters.toLocaleString()} {t.common.liters}</span>
+                        ) : (
+                          <span className="text-slate-400 font-medium">{t.historyPage.waterMeterUnavailable}</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadgeClass(act.status)}`}>
+                          {act.status}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-[11px] text-slate-600">{act.sourceLabel}</td>
+                    </tr>
+                  ))
                 ) : (
                   <tr>
                     <td colSpan={8} className="py-12 text-center text-slate-400">
                       <History className="h-8 w-8 mx-auto text-slate-300 mb-2" />
-                      <p className="text-sm font-semibold text-slate-600">No irrigation records matched your search criteria.</p>
-                      <button
-                        onClick={handleResetFilters}
-                        className="mt-3 px-3.5 py-1.5 rounded-xl bg-emerald-800 text-white text-xs font-bold hover:bg-emerald-900 transition-colors"
-                      >
-                        Reset All Filters
-                      </button>
+                      <p className="text-sm font-semibold text-slate-600">
+                        {loading ? t.reportsPage.loadingCharts : t.historyPage.noMatchingRecords}
+                      </p>
                     </td>
                   </tr>
                 )}
@@ -540,77 +483,64 @@ export default function IrrigationHistoryPage() {
           </div>
         </div>
 
-        {/* Irrigation History Cards (Mobile View) */}
+        {/* Mobile Cards View */}
         <div className="space-y-3 md:hidden">
-          {filteredActivities.length > 0 ? (
-            filteredActivities.map((act) => {
-              const eff = getEfficiencyBadge(act.efficiencyScore);
-              return (
-                <div
-                  key={act.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-soft space-y-3"
-                >
-                  <div className="flex items-start justify-between pb-2 border-b border-slate-100">
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-sm">{act.fieldName}</h4>
-                      <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                        <Sprout className="h-3.5 w-3.5 text-emerald-600" />
-                        {act.cropName}
-                      </p>
-                    </div>
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold text-[11px] border ${eff.bg}`}>
-                      {act.efficiencyScore}% {eff.label}
+          {!loading && filteredRecords.length > 0 ? (
+            filteredRecords.map((act) => (
+              <div key={act.id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-soft space-y-3">
+                <div className="flex items-start justify-between pb-2 border-b border-slate-100">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-sm">{act.fieldName}</h4>
+                    <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+                      <Sprout className="h-3.5 w-3.5 text-emerald-600" />
+                      {localizeCrop(act.cropName)}
+                    </p>
+                  </div>
+                  <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadgeClass(act.status)}`}>
+                    {act.status}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">{t.historyPage.colDate}</span>
+                    <span className="font-semibold text-slate-800 font-mono text-[11px] mt-0.5 block">
+                      {act.irrigationDate} {act.startTime}
                     </span>
                   </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Date & Time</span>
-                      <span className="font-semibold text-slate-800 font-mono text-[11px] mt-0.5 block">{act.date}</span>
-                    </div>
-
-                    <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Method</span>
-                      <span className="font-semibold text-emerald-900 mt-0.5 block">{act.method}</span>
-                    </div>
-
-                    <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Duration</span>
-                      <span className="font-semibold text-slate-800 mt-0.5 block">{act.durationMinutes} mins</span>
-                    </div>
-
-                    <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Water Volume</span>
-                      <span className="font-bold text-blue-900 mt-0.5 block">{act.waterAppliedLiters.toLocaleString()} Liters</span>
-                    </div>
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">{t.historyPage.colDuration}</span>
+                    <span className="font-semibold text-slate-800 mt-0.5 block">
+                      {act.durationMinutes} {t.common.minutes}
+                    </span>
                   </div>
-
-                  {act.soilMoistureBefore !== undefined && act.soilMoistureAfter !== undefined && (
-                    <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
-                      <span className="text-slate-500">Moisture Transition:</span>
-                      <span className="font-semibold">
-                        <span className="text-amber-700 font-bold">{act.soilMoistureBefore}%</span>
-                        <span className="text-slate-400 mx-1">→</span>
-                        <span className="text-emerald-700 font-bold">{act.soilMoistureAfter}%</span>
-                      </span>
-                    </div>
-                  )}
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">{t.historyPage.colWaterApplied}</span>
+                    <span className="font-bold text-slate-800 mt-0.5 block">
+                      {act.waterVolumeLiters !== null
+                        ? `${act.waterVolumeLiters.toLocaleString()} ${t.common.liters}`
+                        : t.soil.unavailableValue}
+                    </span>
+                  </div>
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">{t.historyPage.colSource}</span>
+                    <span className="font-semibold text-slate-700 text-[11px] mt-0.5 block truncate">{act.sourceLabel}</span>
+                  </div>
                 </div>
-              );
-            })
+              </div>
+            ))
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400">
               <History className="h-8 w-8 mx-auto text-slate-300 mb-2" />
-              <p className="text-sm font-semibold text-slate-600">No records found matching filters.</p>
-              <button
-                onClick={handleResetFilters}
-                className="mt-3 px-3.5 py-1.5 rounded-xl bg-emerald-800 text-white text-xs font-bold hover:bg-emerald-900 transition-colors"
-              >
-                Reset Filters
-              </button>
+              <p className="text-sm font-semibold text-slate-600">
+                {loading ? t.reportsPage.loadingCharts : t.historyPage.noMatchingRecords}
+              </p>
             </div>
           )}
         </div>
+
+        {/* Sensor Historical Analytics Section */}
+        <HistoricalAnalyticsSection />
       </div>
     </DashboardShell>
   );

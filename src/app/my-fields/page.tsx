@@ -23,11 +23,15 @@ import {
   FileText
 } from 'lucide-react';
 import { Field } from '@/types';
-import { INITIAL_FIELDS } from '@/lib/mockData';
 import { fieldDataService } from '@/lib/fieldDataService';
+import { formatReadingTimestamp, getFieldMoistureTier, isReadingStale } from '@/lib/moistureStatus';
+import { useTranslation } from '@/lib/languageContext';
 
 export default function MyFieldsPage() {
-  const [fields, setFields] = useState<Field[]>(INITIAL_FIELDS);
+  const { t, localizeCrop, localizeStage, localizeSoil } = useTranslation();
+  const [fields, setFields] = useState<Field[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [cropFilter, setCropFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
@@ -36,27 +40,44 @@ export default function MyFieldsPage() {
   const [editingField, setEditingField] = useState<Field | null>(null);
   const [fieldToDelete, setFieldToDelete] = useState<Field | null>(null);
 
-  // Load from local storage and listen for updates
-  useEffect(() => {
-    const loadFields = () => {
+  const loadFromBackend = async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const remote = await fieldDataService.fetchFieldsFromBackend();
+      setFields(remote);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to sync fields from backend.');
       try {
         const stored = localStorage.getItem('krishijal_fields');
         if (stored) {
           setFields(JSON.parse(stored));
-        } else {
-          localStorage.setItem('krishijal_fields', JSON.stringify(INITIAL_FIELDS));
+        }
+      } catch {
+        // Ignore invalid storage
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadFromBackend();
+
+    const syncLocal = () => {
+      try {
+        const stored = localStorage.getItem('krishijal_fields');
+        if (stored) {
+          setFields(JSON.parse(stored));
         }
       } catch (e) {
         console.error(e);
       }
     };
 
-    loadFields();
-    fieldDataService.syncFieldsFromBackend().then(setFields);
-
-    window.addEventListener('krishijal_data_updated', loadFields);
+    window.addEventListener('krishijal_data_updated', syncLocal);
     return () => {
-      window.removeEventListener('krishijal_data_updated', loadFields);
+      window.removeEventListener('krishijal_data_updated', syncLocal);
     };
   }, []);
 
@@ -85,15 +106,13 @@ export default function MyFieldsPage() {
     } else {
       await fieldDataService.saveFieldRemote(data);
     }
-    const updated = await fieldDataService.syncFieldsFromBackend();
-    setFields(updated);
+    await loadFromBackend();
   };
 
   const confirmDelete = async () => {
     if (!fieldToDelete) return;
     await fieldDataService.deleteFieldRemote(fieldToDelete.id);
-    const updated = await fieldDataService.syncFieldsFromBackend();
-    setFields(updated);
+    await loadFromBackend();
     setFieldToDelete(null);
   };
 
@@ -118,12 +137,10 @@ export default function MyFieldsPage() {
                 <Sprout className="h-5 w-5" />
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                My Agricultural Fields & Plots
+                {t.fields.myFieldsTitle}
               </h1>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Configure field geometry, soil properties, crop growth stages, and IoT moisture nodes
-            </p>
+            <p className="text-xs text-slate-500 mt-1">{t.fields.myFieldsSubtitle}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
@@ -132,14 +149,14 @@ export default function MyFieldsPage() {
               className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-700/30 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-bold transition-all shadow-xs"
             >
               <FileText className="h-4 w-4" />
-              <span>Register Field (Full Form)</span>
+              <span>{t.fields.fullRegistrationLink}</span>
             </Link>
             <button
               onClick={handleOpenAdd}
               className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-800 to-teal-800 hover:from-emerald-900 hover:to-teal-900 text-white text-xs font-bold shadow-md shadow-emerald-950/20 transition-all transform active:scale-95"
             >
               <Plus className="h-4 w-4" />
-              <span>Quick Add</span>
+              <span>{t.fields.quickAddBtn}</span>
             </button>
           </div>
         </div>
@@ -152,7 +169,7 @@ export default function MyFieldsPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by field name, crop, location or sensor ID..."
+              placeholder={t.fields.searchPlaceholder}
               className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:outline-hidden focus:border-emerald-600 bg-slate-50/50"
             />
           </div>
@@ -163,12 +180,12 @@ export default function MyFieldsPage() {
               onChange={(e) => setCropFilter(e.target.value)}
               className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white focus:outline-hidden focus:border-emerald-600"
             >
-              <option value="all">All Crops ({fields.length})</option>
-              <option value="wheat">Wheat</option>
-              <option value="cotton">Cotton</option>
-              <option value="tomato">Tomato</option>
-              <option value="pomegranate">Pomegranate</option>
-              <option value="chilli">Chilli</option>
+              <option value="all">{t.fields.allCrops} ({fields.length})</option>
+              <option value="rice">{localizeCrop('Rice')}</option>
+              <option value="wheat">{localizeCrop('Wheat')}</option>
+              <option value="cotton">{localizeCrop('Cotton')}</option>
+              <option value="tomato">{localizeCrop('Tomato')}</option>
+              <option value="maize">{localizeCrop('Maize')}</option>
             </select>
 
             <div className="flex items-center border border-slate-200 rounded-xl p-1 bg-slate-50">
@@ -177,7 +194,7 @@ export default function MyFieldsPage() {
                 className={`p-1.5 rounded-lg transition-colors ${
                   viewMode === 'grid' ? 'bg-white shadow-xs text-emerald-800' : 'text-slate-400 hover:text-slate-700'
                 }`}
-                title="Grid View"
+                title={t.fields.gridView}
               >
                 <LayoutGrid className="h-4 w-4" />
               </button>
@@ -186,7 +203,7 @@ export default function MyFieldsPage() {
                 className={`p-1.5 rounded-lg transition-colors ${
                   viewMode === 'table' ? 'bg-white shadow-xs text-emerald-800' : 'text-slate-400 hover:text-slate-700'
                 }`}
-                title="Table View"
+                title={t.fields.tableView}
               >
                 <List className="h-4 w-4" />
               </button>
@@ -194,8 +211,37 @@ export default function MyFieldsPage() {
           </div>
         </div>
 
+        {/* Loading / Error Notices */}
+        {loadError && (
+          <div role="alert" className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center justify-between gap-2">
+            <span>{t.common.cachedNoticeBody} ({loadError}).</span>
+            <button
+              type="button"
+              onClick={loadFromBackend}
+              className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-700 text-white font-bold"
+            >
+              {t.common.retry}
+            </button>
+          </div>
+        )}
+
         {/* View Mode: Grid Cards */}
-        {viewMode === 'grid' ? (
+        {isLoading && fields.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-600">
+            {t.overview.loadingFields}
+          </div>
+        ) : filteredFields.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+            <p className="text-sm font-semibold text-slate-700">{t.fields.noFilterMatch}</p>
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-800 text-white text-xs font-bold"
+            >
+              {t.fields.registerFieldPlot}
+            </button>
+          </div>
+        ) : viewMode === 'grid' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredFields.map((field) => (
               <div
@@ -207,7 +253,7 @@ export default function MyFieldsPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100/70 border border-emerald-200 px-2 py-0.5 rounded-md inline-block">
-                        {field.cropName}
+                        {localizeCrop(field.cropName)}
                       </span>
                       <h3 className="text-base font-bold text-slate-900 mt-1.5">
                         {field.name}
@@ -225,7 +271,7 @@ export default function MyFieldsPage() {
                           : 'bg-amber-50 text-amber-700 border-amber-200'
                       }`}>
                         {field.sensorStatus === 'online' ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-                        {field.sensorStatus}
+                        {field.sensorStatus === 'online' ? t.fields.sensorOnline : t.fields.sensorOffline}
                       </span>
                       <span className="text-[10px] font-mono text-slate-400">{field.sensorId}</span>
                     </div>
@@ -234,19 +280,21 @@ export default function MyFieldsPage() {
                   {/* Attributes Matrix */}
                   <div className="grid grid-cols-2 gap-2 mt-4 text-xs">
                     <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase">Growth Stage</p>
-                      <p className="font-semibold text-slate-800 mt-0.5">{field.growthStage}</p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase">{t.fields.growthStage}</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{localizeStage(field.growthStage)}</p>
                     </div>
                     <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase">Field Area</p>
-                      <p className="font-semibold text-slate-800 mt-0.5">{field.area} {field.areaUnit}</p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase">{t.fields.fieldArea}</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">
+                        {field.area} {field.areaUnit === 'Hectares' ? t.common.hectares : t.common.acres}
+                      </p>
                     </div>
                     <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase">Soil Type</p>
-                      <p className="font-semibold text-slate-800 mt-0.5 truncate">{field.soilType}</p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase">{t.fields.soilType}</p>
+                      <p className="font-semibold text-slate-800 mt-0.5 truncate">{localizeSoil(field.soilType)}</p>
                     </div>
                     <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase">Moisture Range</p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase">{t.fields.moistureRange}</p>
                       <p className="font-semibold text-emerald-800 mt-0.5">
                         {field.moistureThresholdMin}% - {field.moistureThresholdMax}%
                       </p>
@@ -254,30 +302,58 @@ export default function MyFieldsPage() {
                   </div>
 
                   {/* Live Status Pill */}
-                  <div className="mt-4 p-3 rounded-xl bg-emerald-50/40 border border-emerald-100 flex items-center justify-between text-xs">
-                    <span className="text-slate-600 flex items-center gap-1.5">
-                      <Droplet className="h-4 w-4 text-emerald-700" />
-                      Current Moisture
-                    </span>
-                    <span className="text-sm font-black text-slate-900">
-                      {field.currentMoisture}%
-                    </span>
-                  </div>
+                  {(() => {
+                    const tier = getFieldMoistureTier(field);
+                    const stale = Boolean(
+                      field.isStaleReading ??
+                        isReadingStale(field.latestReadingTimestamp, field.sensorStatus)
+                    );
+                    const boxCls =
+                      tier === 'critical'
+                        ? 'bg-red-50 border-red-200 text-red-900'
+                        : tier === 'warning'
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : tier === 'healthy'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-slate-50 border-slate-200 text-slate-800';
+                    return (
+                      <div className={`mt-4 p-3 rounded-xl border space-y-1 text-xs ${boxCls}`}>
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-1.5 font-semibold">
+                            <Droplet className="h-4 w-4 shrink-0" />
+                            {t.fields.currentMoisture}
+                          </span>
+                          <span className="text-sm font-black">
+                            {field.hasReading === false ? '--' : `${field.currentMoisture}%`}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] opacity-90">
+                          <span>
+                            {field.hasReading === false
+                              ? t.overview.noReadingYet
+                              : `${t.overview.updatedLabel}: ${formatReadingTimestamp(field.latestReadingTimestamp)}`}
+                          </span>
+                          {stale && <span className="font-bold">{t.overview.staleNotLive}</span>}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Footer Edit/Delete */}
                 <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                   <button
                     onClick={() => handleOpenEdit(field)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 flex items-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 flex items-center gap-1.5 transition-colors"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
-                    <span>Edit Field</span>
+                    <span>{t.fields.editFieldThresholds}</span>
                   </button>
 
                   <button
                     onClick={() => setFieldToDelete(field)}
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 border border-slate-200 transition-colors"
+                    className="min-h-[44px] min-w-[44px] p-2 rounded-xl text-slate-500 hover:text-red-700 hover:bg-red-50 border border-slate-200 transition-colors flex items-center justify-center"
+                    aria-label={`Delete ${field.name}`}
                     title="Delete field"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -293,15 +369,15 @@ export default function MyFieldsPage() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 font-semibold uppercase text-[10px] tracking-wider">
-                    <th className="py-3 px-4">Field Name</th>
-                    <th className="py-3 px-4">Crop</th>
-                    <th className="py-3 px-4">Location</th>
-                    <th className="py-3 px-4">Area</th>
-                    <th className="py-3 px-4">Growth Stage</th>
-                    <th className="py-3 px-4">Soil Type</th>
-                    <th className="py-3 px-4">Sensor Node</th>
-                    <th className="py-3 px-4">Moisture Thresholds</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                    <th className="py-3 px-4">{t.fields.fieldNameLabel}</th>
+                    <th className="py-3 px-4">{t.fields.cropVarietyLabel}</th>
+                    <th className="py-3 px-4">{t.fields.locationLabel}</th>
+                    <th className="py-3 px-4">{t.fields.fieldArea}</th>
+                    <th className="py-3 px-4">{t.fields.growthStage}</th>
+                    <th className="py-3 px-4">{t.fields.soilType}</th>
+                    <th className="py-3 px-4">{t.soil.sensorIdLabel}</th>
+                    <th className="py-3 px-4">{t.fields.moistureRange}</th>
+                    <th className="py-3 px-4 text-right">{t.actions.edit}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
@@ -359,9 +435,9 @@ export default function MyFieldsPage() {
             <div className="h-12 w-12 rounded-2xl bg-red-100 text-red-600 mx-auto flex items-center justify-center mb-3">
               <AlertCircle className="h-6 w-6" />
             </div>
-            <h3 className="font-bold text-base text-slate-900">Delete Field Plot?</h3>
+            <h3 className="font-bold text-base text-slate-900">{t.fields.deleteTitle}</h3>
             <p className="text-xs text-slate-500 mt-1">
-              Are you sure you want to delete <strong>{fieldToDelete.name}</strong>? Telemetry logs for this plot will be unlinked.
+              {t.fields.deleteConfirmBody} (<strong>{fieldToDelete.name}</strong>)
             </p>
 
             <div className="flex items-center gap-2 mt-5">
@@ -369,13 +445,13 @@ export default function MyFieldsPage() {
                 onClick={() => setFieldToDelete(null)}
                 className="flex-1 py-2 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
               >
-                Cancel
+                {t.actions.cancel}
               </button>
               <button
                 onClick={confirmDelete}
                 className="flex-1 py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors"
               >
-                Yes, Delete
+                {t.actions.delete}
               </button>
             </div>
           </div>

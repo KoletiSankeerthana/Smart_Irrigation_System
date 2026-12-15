@@ -1,52 +1,74 @@
-const fs = require('fs');
-
-// Permanent fix for OneDrive reparse points on Windows
-// Prevents "EINVAL: invalid argument, readlink" crashes during Next.js build / dev
-if (fs.promises && fs.promises.readlink) {
-  const origReadlink = fs.promises.readlink;
-  fs.promises.readlink = async function (p, options) {
-    try {
-      return await origReadlink.call(fs.promises, p, options);
-    } catch (err) {
-      if (err && (err.code === 'EINVAL' || err.code === 'UNKNOWN' || err.errno === -4071)) {
-        return p;
-      }
-      throw err;
-    }
-  };
-}
-if (fs.readlink) {
-  const origReadlinkCb = fs.readlink;
-  fs.readlink = function (p, options, callback) {
-    if (typeof options === 'function') {
-      callback = options;
-      options = undefined;
-    }
-    return origReadlinkCb.call(fs, p, options, (err, linkString) => {
-      if (err && (err.code === 'EINVAL' || err.code === 'UNKNOWN' || err.errno === -4071)) {
-        return callback(null, p);
-      }
-      return callback(err, linkString);
-    });
-  };
-}
-if (fs.readlinkSync) {
-  const origReadlinkSync = fs.readlinkSync;
-  fs.readlinkSync = function (p, options) {
-    try {
-      return origReadlinkSync.call(fs, p, options);
-    } catch (err) {
-      if (err && (err.code === 'EINVAL' || err.code === 'UNKNOWN' || err.errno === -4071)) {
-        return p;
-      }
-      throw err;
-    }
-  };
-}
-
 /** @type {import('next').NextConfig} */
+const backendInternalUrl = (
+  process.env.BACKEND_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  'http://127.0.0.1:8000'
+)
+  .replace(/\/api\/v1\/?$/, '')
+  .replace(/\/+$/, '');
+
 const nextConfig = {
+  ...(process.env.NEXT_OUTPUT_STANDALONE === '1' ? { output: 'standalone' } : {}),
   reactStrictMode: true,
+  experimental: {
+    outputFileTracingExcludes: {
+      '*': [
+        './backend/**',
+        './infosys_project/**',
+        './.git/**',
+        './.pytest_cache/**',
+        './.next/cache/**',
+        './docs/**',
+        '**/node_modules/@types/**',
+        '**/node_modules/typescript/**',
+        '**/node_modules/tailwindcss/**',
+        '**/node_modules/autoprefixer/**',
+        '**/node_modules/postcss/**',
+      ],
+    },
+  },
+  async headers() {
+    return [
+      {
+        source: '/sw.js',
+        headers: [
+          {
+            key: 'Content-Type',
+            value: 'application/javascript; charset=utf-8',
+          },
+          {
+            key: 'Cache-Control',
+            value: 'no-cache, no-store, must-revalidate',
+          },
+          {
+            key: 'Service-Worker-Allowed',
+            value: '/',
+          },
+        ],
+      },
+      {
+        source: '/manifest.json',
+        headers: [
+          {
+            key: 'Content-Type',
+            value: 'application/manifest+json; charset=utf-8',
+          },
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=0, must-revalidate',
+          },
+        ],
+      },
+    ];
+  },
+  async rewrites() {
+    return [
+      {
+        source: '/backend-api/:path*',
+        destination: `${backendInternalUrl}/api/:path*`,
+      },
+    ];
+  },
   images: {
     remotePatterns: [
       {

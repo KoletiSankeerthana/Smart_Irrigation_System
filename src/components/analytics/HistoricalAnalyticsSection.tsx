@@ -37,12 +37,16 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { fieldDataService } from '@/lib/fieldDataService';
+import { useTranslation } from '@/lib/languageContext';
 
 export const HistoricalAnalyticsSection: React.FC = () => {
+  const { t } = useTranslation();
   // Filter States
   const [selectedField, setSelectedField] = useState<string>('all');
   const [selectedSensor, setSelectedSensor] = useState<string>('all');
-  const [dateRange, setDateRange] = useState<string>('14d');
+  const [dateRange, setDateRange] = useState<string>('weekly');
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
 
   // Data States
   const [loading, setLoading] = useState<boolean>(true);
@@ -53,13 +57,20 @@ export const HistoricalAnalyticsSection: React.FC = () => {
 
   // Fetch data from backend
   const loadAnalytics = useCallback(async () => {
+    if (startDate && endDate && startDate > endDate) {
+      setError(t.historyPage.invalidDateRange);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const data = await fieldDataService.fetchHistoricalAnalytics({
         fieldId: selectedField,
         sensorId: selectedSensor,
-        dateRange: dateRange,
+        dateRange: startDate || endDate ? 'custom' : dateRange,
+        startDate: startDate ? `${startDate}T00:00:00Z` : undefined,
+        endDate: endDate ? `${endDate}T23:59:59Z` : undefined,
         limit: 1000,
       });
 
@@ -70,11 +81,11 @@ export const HistoricalAnalyticsSection: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Analytics load error:', err);
-      setError('Could not connect to PostgreSQL database via backend API.');
+      setError(err?.message || 'Could not connect to PostgreSQL database via backend API.');
     } finally {
       setLoading(false);
     }
-  }, [selectedField, selectedSensor, dateRange]);
+  }, [selectedField, selectedSensor, dateRange, startDate, endDate, t.historyPage.invalidDateRange]);
 
   useEffect(() => {
     loadAnalytics();
@@ -163,10 +174,10 @@ export const HistoricalAnalyticsSection: React.FC = () => {
             </div>
             <div>
               <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                Historical Data Insights &amp; Analytics
+                {t.historyPage.historicalAnalyticsTitle}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Visualizing chronological sensor readings and microclimate records stored in PostgreSQL (<code className="text-emerald-800 font-mono">krishijal_db</code>)
+                {t.historyPage.historicalAnalyticsSubtitle}
               </p>
             </div>
           </div>
@@ -192,13 +203,13 @@ export const HistoricalAnalyticsSection: React.FC = () => {
           {/* Field Selection */}
           <div className="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
             <Sprout className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-            <label className="text-[11px] font-bold text-slate-500 uppercase">Field:</label>
+            <label className="text-[11px] font-bold text-slate-500 uppercase">{t.overview.selectedFieldLabel}:</label>
             <select
               value={selectedField}
               onChange={(e) => handleFieldChange(e.target.value)}
               className="bg-transparent font-bold text-slate-800 focus:outline-hidden text-xs cursor-pointer"
             >
-              <option value="all">All Registered Fields</option>
+              <option value="all">{t.historyPage.allFields}</option>
               {fieldsList.map((f: any) => (
                 <option key={f.field_id} value={f.field_id}>
                   {f.field_name} ({f.crop_type})
@@ -231,17 +242,20 @@ export const HistoricalAnalyticsSection: React.FC = () => {
           {/* Date Range Pills */}
           <div className="inline-flex bg-slate-200/80 p-0.5 rounded-xl border border-slate-300/60">
             {[
-              { id: '24h', label: '24 Hours' },
-              { id: '7d', label: '7 Days' },
-              { id: '14d', label: '14 Days' },
-              { id: '30d', label: '30 Days' },
-              { id: 'all', label: 'All Time' },
+              { id: 'daily', label: t.soil.periodDaily },
+              { id: 'weekly', label: t.soil.periodWeekly },
+              { id: 'monthly', label: t.soil.periodMonthly },
+              { id: 'all', label: t.soil.periodAll },
             ].map((r) => (
               <button
                 key={r.id}
-                onClick={() => setDateRange(r.id)}
+                onClick={() => {
+                  setStartDate('');
+                  setEndDate('');
+                  setDateRange(r.id);
+                }}
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                  dateRange === r.id
+                  !startDate && !endDate && dateRange === r.id
                     ? 'bg-emerald-800 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -249,6 +263,25 @@ export const HistoricalAnalyticsSection: React.FC = () => {
                 {r.label}
               </button>
             ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded-xl border border-slate-200">
+            <span className="text-[10px] font-bold text-slate-400 uppercase">{t.historyPage.dateFromLabel}:</span>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              aria-label={t.historyPage.dateFromLabel}
+              className="text-xs font-semibold text-slate-700 bg-transparent focus:outline-hidden"
+            />
+            <span className="text-[10px] font-bold text-slate-400 uppercase ml-1">{t.historyPage.dateToLabel}:</span>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              aria-label={t.historyPage.dateToLabel}
+              className="text-xs font-semibold text-slate-700 bg-transparent focus:outline-hidden"
+            />
           </div>
 
           {/* Refresh Button */}
@@ -259,7 +292,7 @@ export const HistoricalAnalyticsSection: React.FC = () => {
             title="Reload from PostgreSQL"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-emerald-700' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
+            <span className="hidden sm:inline">{t.actions.refresh}</span>
           </button>
 
           {/* CSV Export Button */}
@@ -267,10 +300,9 @@ export const HistoricalAnalyticsSection: React.FC = () => {
             onClick={handleExportCSV}
             disabled={loading || timeSeries.length === 0}
             className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold transition-all shadow-xs disabled:opacity-50"
-            title="Export filtered readings to CSV"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Export CSV</span>
+            <span>{t.historyPage.exportCsvBtn}</span>
           </button>
         </div>
       </div>
@@ -302,6 +334,19 @@ export const HistoricalAnalyticsSection: React.FC = () => {
         </div>
       )}
 
+      {/* Stale or Offline Sensor Warning */}
+      {!loading && stats?.latest_reading_is_stale && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900 flex items-start gap-2.5">
+          <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">{t.soil.staleSensorWarning}</p>
+            {stats.stale_warning && (
+              <p className="text-[11px] text-amber-800 mt-0.5">{stats.stale_warning}</p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 3. Five Historical Statistics Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         {/* Stat 1: Total Readings */}
@@ -314,7 +359,9 @@ export const HistoricalAnalyticsSection: React.FC = () => {
             <span className="text-[10px] font-semibold text-slate-500">Records</span>
           </div>
           <span className="text-[10px] font-semibold text-emerald-700 mt-1 block">
-            PostgreSQL Logged
+            {loading
+              ? '...'
+              : `${stats?.actual_readings_count ?? 0} ${t.soil.actualReadingBadge} / ${stats?.simulated_readings_count ?? 0} ${t.soil.simulatedReadingBadge}`}
           </span>
         </div>
 
@@ -396,11 +443,13 @@ export const HistoricalAnalyticsSection: React.FC = () => {
             onClick={() => {
               setSelectedField('all');
               setSelectedSensor('all');
+              setStartDate('');
+              setEndDate('');
               setDateRange('all');
             }}
             className="px-3 py-1.5 rounded-xl bg-emerald-800 text-white text-xs font-bold hover:bg-emerald-900 transition-colors shadow-xs"
           >
-            Reset Filters to All Time
+            {t.historyPage.resetFilters}
           </button>
         </div>
       )}
@@ -706,10 +755,10 @@ export const HistoricalAnalyticsSection: React.FC = () => {
           >
             <div className="flex items-center gap-2">
               <TableIcon className="h-4 w-4 text-emerald-800" />
-              <span>Inspect Filtered Telemetry Records ({timeSeries.length} Rows)</span>
+              <span>{showTablePreview ? t.historyPage.hideDataTable : t.historyPage.showDataTable} ({timeSeries.length})</span>
             </div>
             <div className="flex items-center gap-1 text-slate-500 text-[11px]">
-              <span>{showTablePreview ? 'Hide Table' : 'Show Table'}</span>
+              <span>{showTablePreview ? t.historyPage.hideDataTable : t.historyPage.showDataTable}</span>
               {showTablePreview ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </div>
           </button>
@@ -747,7 +796,7 @@ export const HistoricalAnalyticsSection: React.FC = () => {
                             ? 'bg-amber-100 text-amber-800'
                             : 'bg-emerald-100 text-emerald-800'
                         }`}>
-                          {row.is_simulated ? 'Simulated' : 'Physical'}
+                          {row.is_simulated ? t.soil.simulatedReadingBadge : t.soil.actualReadingBadge}
                         </span>
                       </td>
                     </tr>

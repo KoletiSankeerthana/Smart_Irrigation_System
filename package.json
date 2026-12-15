@@ -9,7 +9,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "postinstall": "node scripts/patch-onedrive.js"
+    "postinstall": "node scripts/patch-onedrive.js",
+    "backend": "cd backend && .\\venv\\Scripts\\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
   },
   "dependencies": {
     "clsx": "^2.1.1",

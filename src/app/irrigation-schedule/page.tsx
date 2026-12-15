@@ -3,14 +3,18 @@
 import React from 'react';
 import { DashboardShell } from '@/components/layout/DashboardShell';
 import { TodayScheduleSection } from '@/components/dashboard/TodayScheduleSection';
-import { INITIAL_SCHEDULES } from '@/lib/mockData';
-import { CalendarClock, Sparkles, CheckCircle2, ShieldCheck, Zap } from 'lucide-react';
+import { ValveControlSection } from '@/components/dashboard/ValveControlSection';
+import { useTranslation } from '@/lib/languageContext';
+import { Zap } from 'lucide-react';
 
 export default function IrrigationSchedulePage() {
+  const { t } = useTranslation();
   return (
     <DashboardShell>
       <div className="space-y-6">
-        <TodayScheduleSection schedules={INITIAL_SCHEDULES} />
+        <TodayScheduleSection />
+
+        <ValveControlSection />
 
         {/* Integration Readiness Info */}
         <div className="bg-white rounded-2xl p-6 border border-emerald-900/10 shadow-soft">
@@ -18,11 +22,9 @@ export default function IrrigationSchedulePage() {
             <Zap className="h-5 w-5 text-amber-600" />
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Automated Valve Actuation Architecture
+                {t.schedule.architectureTitle}
               </h2>
-              <p className="text-xs text-slate-500">
-                MQTT broker & Python FastAPI microservice architecture for solenoid valve switching
-              </p>
+              <p className="text-xs text-slate-500">{t.schedule.architectureSubtitle}</p>
             </div>
           </div>
 

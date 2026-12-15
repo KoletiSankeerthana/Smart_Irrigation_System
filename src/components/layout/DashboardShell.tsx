@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { useAuth } from '@/lib/authContext';
+import { useTranslation } from '@/lib/languageContext';
 import { Sparkles, Loader2 } from 'lucide-react';
+import { MobileBottomNav } from '@/components/pwa/MobileBottomNav';
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -14,6 +16,7 @@ interface DashboardShellProps {
 export const DashboardShell: React.FC<DashboardShellProps> = ({ children }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { isAuthenticated, isLoading } = useAuth();
+  const { t } = useTranslation();
   const router = useRouter();
 
   useEffect(() => {
@@ -30,7 +33,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({ children }) => {
         </div>
         <p className="text-sm font-semibold text-emerald-950 flex items-center gap-2">
           <Loader2 className="h-4 w-4 animate-spin text-emerald-700" />
-          Loading KrishiJal AI Dashboard...
+          {t.common.loading}
         </p>
       </div>
     );
@@ -41,7 +44,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({ children }) => {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8faf8] flex">
+    <div className="min-h-screen bg-[#f8faf8] flex overflow-x-hidden">
       {/* Sidebar Navigation */}
       <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
 
@@ -51,10 +54,13 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({ children }) => {
         <Header onMenuToggle={() => setIsSidebarOpen(true)} />
 
         {/* Main Page Body */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl mx-auto w-full space-y-6">
           {children}
         </main>
       </div>
+
+      {/* App-like Mobile Bottom Navigation */}
+      <MobileBottomNav />
     </div>
   );
 };

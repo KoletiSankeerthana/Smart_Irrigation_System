@@ -232,152 +232,47 @@ export default function LandingPage() {
           <div className="absolute inset-0 bg-radial-gradient from-transparent via-[#08180f]/40 to-[#08180f]/90" />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
+        <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+          <div className="flex flex-col items-center text-center space-y-6">
             
-            {/* Left Column: Headlines & CTA */}
-            <div className="lg:col-span-7 text-left space-y-6">
-              
-              {/* Category Pill */}
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 backdrop-blur-md text-emerald-200 text-xs font-semibold tracking-wide">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>AI-Powered Smart Irrigation Platform</span>
-              </div>
-
-              {/* Exact Headline Required */}
-              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.12]">
-                Smarter Irrigation.<br />
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-200 to-leaf-300">
-                  Healthier Crops.
-                </span><br />
-                A Better Tomorrow.
-              </h1>
-
-              {/* Exact Supporting Description Required */}
-              <p className="text-base sm:text-lg text-emerald-100/90 max-w-xl font-normal leading-relaxed">
-                Empowering farmers with AI-driven irrigation intelligence, real-time soil monitoring and predictive water management.
-              </p>
-
-              {/* Buttons */}
-              <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
-                <a 
-                  href="#features"
-                  className="px-6 py-3.5 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 font-bold text-xs sm:text-sm shadow-xl shadow-black/20 transition-all text-center flex items-center justify-center gap-2 transform hover:-translate-y-0.5"
-                >
-                  <span>Explore KrishiJal</span>
-                  <ChevronDown className="h-4 w-4 text-emerald-800" />
-                </a>
-
-                <Link 
-                  href="/register"
-                  className="px-6 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-xl shadow-emerald-900/30 transition-all text-center flex items-center justify-center gap-2 border border-emerald-400/30 transform hover:-translate-y-0.5"
-                >
-                  <span>Get Started</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </div>
-
-              {/* Subtle Platform Credibility Points */}
-              <div className="pt-4 flex items-center gap-6 text-[11px] font-medium text-emerald-200/80">
-                <div className="flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  <span>Real IoT Telemetry</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  <span>FAO-56 Crop Science</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  <span>3 Indian Languages</span>
-                </div>
-              </div>
+            {/* Category Pill */}
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 backdrop-blur-md text-emerald-200 text-xs font-semibold tracking-wide">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>AI-Powered Smart Irrigation Platform</span>
             </div>
 
-            {/* Right Column: Floating Illustrative Monitoring Card */}
-            <div className="lg:col-span-5 flex justify-center">
-              <div className="w-full max-w-md rounded-2xl bg-white/95 backdrop-blur-md p-6 shadow-2xl border border-white/40 relative transform hover:scale-[1.01] transition-all duration-300">
-                
-                {/* Clear Illustration Notice */}
-                <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 text-[11px]">
-                  <div className="flex items-center gap-1.5 font-bold text-emerald-900">
-                    <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
-                    <span>Plot Telemetry Monitor</span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold text-[10px] tracking-wide">
-                    Illustrative Example Data
-                  </span>
-                </div>
+            {/* Exact Headline Required */}
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.12]">
+              Smarter Irrigation.<br />
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-200 to-leaf-300">
+                Healthier Crops.
+              </span><br />
+              A Better Tomorrow.
+            </h1>
 
-                {/* Field Header */}
-                <div className="py-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-extrabold text-slate-900 text-sm">Field 1 - Rice (Paddy)</h4>
-                      <p className="text-[11px] text-slate-500">Basmati 1121 • Vegetative Stage • Clay Soil</p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-100/90 text-emerald-800 text-[11px] font-bold">
-                      Optimal
-                    </span>
-                  </div>
-                </div>
+            {/* Exact Supporting Description Required */}
+            <p className="text-base sm:text-lg text-emerald-100/90 max-w-2xl font-normal leading-relaxed">
+              Empowering farmers with AI-driven irrigation intelligence, real-time soil monitoring and predictive water management.
+            </p>
 
-                {/* Soil Moisture Dial / Bar */}
-                <div className="my-2 p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-semibold text-slate-600 flex items-center gap-1">
-                      <Droplets className="h-3.5 w-3.5 text-emerald-600" />
-                      Volumetric Soil Moisture
-                    </span>
-                    <span className="font-black text-slate-900 text-sm">72.0%</span>
-                  </div>
-                  
-                  {/* Visual Range Indicator */}
-                  <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden relative">
-                    <div className="h-full bg-gradient-to-r from-emerald-500 to-teal-600 rounded-full w-[72%]" />
-                  </div>
-                  <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                    <span>Min Target: 65%</span>
-                    <span>Max Ceiling: 80%</span>
-                  </div>
-                </div>
+            {/* Buttons */}
+            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-4">
+              <a 
+                href="#features"
+                className="px-6 py-3.5 rounded-xl bg-white text-emerald-950 hover:bg-emerald-50 font-bold text-xs sm:text-sm shadow-xl shadow-black/20 transition-all text-center flex items-center justify-center gap-2 transform hover:-translate-y-0.5"
+              >
+                <span>Explore KrishiJal</span>
+                <ChevronDown className="h-4 w-4 text-emerald-800" />
+              </a>
 
-                {/* Micro-Climate & Soil Conditions */}
-                <div className="grid grid-cols-3 gap-2 text-center text-xs my-3">
-                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] text-slate-400 block font-medium">Soil Temp</span>
-                    <span className="font-bold text-slate-800 text-xs">26.5°C</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] text-slate-400 block font-medium">Soil pH</span>
-                    <span className="font-bold text-slate-800 text-xs">6.8 pH</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] text-slate-400 block font-medium">Rain Prob</span>
-                    <span className="font-bold text-slate-800 text-xs">20%</span>
-                  </div>
-                </div>
-
-                {/* AI Irrigation Recommendation */}
-                <div className="p-3.5 rounded-xl bg-gradient-to-br from-emerald-900 to-[#0e2c1d] text-white space-y-1.5 shadow-md">
-                  <div className="flex items-center gap-1.5 text-emerald-300 text-[11px] font-bold">
-                    <Sparkles className="h-3 w-3" />
-                    <span>AI Decision Support Recommendation</span>
-                  </div>
-                  <p className="text-xs font-semibold text-white leading-snug">
-                    Recommendation: No Irrigation Needed Today
-                  </p>
-                  <p className="text-[11px] text-emerald-100/80 leading-relaxed">
-                    Root zone moisture is at 72.0% within the target capacity for Rice. Hold off watering and re-evaluate in 24 hours.
-                  </p>
-                </div>
-
-                <div className="mt-3 text-center text-[10px] text-slate-400 italic">
-                  Note: Illustrative example for presentation. Real data streams from registered farmer IoT nodes.
-                </div>
-              </div>
+              <Link 
+                href="/register"
+                className="px-6 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-xl shadow-emerald-900/30 transition-all text-center flex items-center justify-center gap-2 border border-emerald-400/30 transform hover:-translate-y-0.5"
+              >
+                <span>Get Started</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
             </div>
-
           </div>
         </div>
 
@@ -486,19 +381,6 @@ export default function LandingPage() {
                     Field-level intelligence designed specifically for Indian agro-climatic conditions.
                   </p>
                 </div>
-              </div>
-
-              {/* Decorative Floating Metric Card */}
-              <div className="absolute -bottom-6 -right-6 hidden sm:block bg-white rounded-2xl p-4 shadow-xl border border-slate-200/80 max-w-[220px]">
-                <div className="flex items-center gap-2 mb-1.5">
-                  <div className="h-7 w-7 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-800">
-                    <ShieldCheck className="h-4 w-4" />
-                  </div>
-                  <span className="text-xs font-bold text-slate-800">Zero Hallucination</span>
-                </div>
-                <p className="text-[11px] text-slate-500 leading-tight">
-                  All recommendations strictly grounded in verified sensor telemetry and soil physics.
-                </p>
               </div>
             </div>
 
@@ -1276,9 +1158,6 @@ export default function LandingPage() {
               <p className="text-slate-400 text-xs leading-relaxed max-w-sm">
                 AI-Powered Smart Irrigation System for Predictive Water Management and Crop Optimization. Uniting soil science, IoT telemetry, and edge LLMs to conserve water and protect Indian farm yields.
               </p>
-              <div className="text-[11px] text-emerald-400/80 font-medium">
-                Built for Infosys Springboard Virtual Internship Program
-              </div>
             </div>
 
             {/* Column 2: Navigation Links */}

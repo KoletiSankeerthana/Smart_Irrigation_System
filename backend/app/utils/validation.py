@@ -1,7 +1,9 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from app.config import settings
+
+VALID_TELEMETRY_SOURCES = {"physical", "wokwi", "simulated", "manual"}
 
 
 def normalize_sensor_id(sensor_id: str) -> str:
@@ -57,11 +59,36 @@ def normalize_utc_timestamp(ts: datetime | str) -> datetime:
     return dt
 
 
+def normalize_telemetry_source(source: Optional[str]) -> Optional[str]:
+    """Validate and normalize telemetry source label."""
+    if source is None:
+        return None
+    cleaned = source.strip().lower()
+    if not cleaned:
+        return None
+    if cleaned not in VALID_TELEMETRY_SOURCES:
+        raise ValueError(
+            f"Unsupported telemetry source '{source}'. Allowed values: physical, wokwi, simulated, manual."
+        )
+    return cleaned
+
+
+def validate_not_future_timestamp(dt: datetime, max_skew_minutes: int = 5) -> datetime:
+    """Reject telemetry timestamps unreasonably far in the future."""
+    now_utc = datetime.now(timezone.utc)
+    if dt > (now_utc + timedelta(minutes=max_skew_minutes)):
+        raise ValueError(
+            f"Telemetry timestamp '{dt.isoformat()}' cannot be more than {max_skew_minutes} minutes in the future."
+        )
+    return dt
+
+
 def validate_sensor_measurements(
     soil_moisture: float,
     soil_temperature: Optional[float] = None,
     air_temperature: Optional[float] = None,
     soil_ph: Optional[float] = None,
+    humidity: Optional[float] = None,
 ) -> None:
     """Validate sensor reading ranges against configured thresholds."""
     if soil_moisture is None:
@@ -71,6 +98,10 @@ def validate_sensor_measurements(
             f"Soil moisture ({soil_moisture}%) must be between "
             f"{settings.SOIL_MOISTURE_MIN}% and {settings.SOIL_MOISTURE_MAX}%."
         )
+
+    if humidity is not None:
+        if not (0.0 <= humidity <= 100.0):
+            raise ValueError(f"Humidity ({humidity}%) must be between 0.0% and 100.0%.")
 
     if soil_temperature is not None:
         if not (settings.SOIL_TEMP_MIN_C <= soil_temperature <= settings.SOIL_TEMP_MAX_C):

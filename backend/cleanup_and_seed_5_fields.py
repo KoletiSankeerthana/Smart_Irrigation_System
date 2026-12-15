@@ -16,19 +16,25 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-from app.database import SessionLocal
+from app.database import SessionLocal, Base
 from app.models.farmer import Farmer
 from app.models.field import Field
 from app.models.sensor import Sensor, SensorReading
 from app.models.weather import WeatherData
 from app.models.chat import ChatMessage
+from app.models.irrigation import IrrigationHistory
 
 
 def cleanup_and_seed_5_fields():
     db = SessionLocal()
     try:
+        print("Ensuring database tables exist...")
+        Base.metadata.drop_all(bind=db.get_bind())
+        Base.metadata.create_all(bind=db.get_bind())
+
         print("Cleaning up previous data...")
-        # Clean readings, weather, chat
+        # Clean readings, weather, chat, irrigation history
+        db.query(IrrigationHistory).delete()
         db.query(SensorReading).delete()
         db.query(WeatherData).delete()
         db.query(Sensor).delete()
@@ -197,9 +203,43 @@ def cleanup_and_seed_5_fields():
                 installation_date=fdata["sowing_date"],
                 sensor_location=fdata["sensor_location"],
                 sensor_status="Online",
+                battery_level=88.0,
+                signal_strength_dbm=-68.0,
+                last_heartbeat=now - timedelta(minutes=5),
             )
             db.add(sensor)
             db.flush()
+
+            # For Field 4, also add auxiliary node SENS-AUX-04 (which stopped heartbeats 48 mins ago)
+            if fdata["field_id"] == "fld-04":
+                aux_sensor = Sensor(
+                    sensor_id="SENS-AUX-04",
+                    field_id=fld.field_id,
+                    sensor_type="Telemetry Node / Auxiliary FMCW Probe",
+                    installation_date=fdata["sowing_date"],
+                    sensor_location="Auxiliary Plot - Sector 4 East",
+                    sensor_status="Offline",
+                    battery_level=22.0,
+                    signal_strength_dbm=-94.0,
+                    last_heartbeat=now - timedelta(minutes=48),
+                )
+                db.add(aux_sensor)
+                db.flush()
+                # Last heartbeat reading 48 minutes ago
+                aux_reading = SensorReading(
+                    sensor_id="SENS-AUX-04",
+                    field_id=fld.field_id,
+                    soil_moisture=32.0,
+                    soil_temperature=26.0,
+                    air_temperature=29.0,
+                    soil_ph=6.7,
+                    battery_level=22.0,
+                    reading_timestamp=now - timedelta(minutes=48),
+                    notes="Last heartbeat before wireless link degradation",
+                    is_simulated=True,
+                )
+                db.add(aux_reading)
+                total_readings += 1
 
             # Seed 14 days of realistic telemetry
             target_sm = fdata["target_current_moisture"]

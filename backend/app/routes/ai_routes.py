@@ -1,19 +1,17 @@
 import io
 import logging
-from typing import Optional, List
+from typing import Optional
 from fastapi import APIRouter, Depends, Query, HTTPException, status, File, Form, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from gtts import gTTS
-import speech_recognition as sr
 
 from app.database import get_db
 from app.models.farmer import Farmer
 from app.models.field import Field
 from app.models.chat import ChatMessage
 from app.config import settings
-from app.utils.auth_dependency import get_optional_current_farmer
+from app.utils.auth_dependency import get_current_farmer
 from app.schemas.ai import (
     AIChatRequest,
     AIChatResponse,
@@ -28,12 +26,13 @@ from app.services.ai_service import (
     get_farmer_chat_history,
     check_ollama_status,
 )
-from app.services.agronomic_multilingual import (
-    clean_markdown_for_speech,
-    detect_message_language,
-    localize_agronomic_text_for_speech,
+from app.services.sarvam_service import (
+    check_sarvam_rate_limit,
+    is_sarvam_configured,
+    synthesize_speech_with_sarvam,
+    transcribe_with_sarvam,
+    SarvamServiceError,
 )
-from app.services.agronomy_knowledge import clean_field_name_for_matching
 
 logger = logging.getLogger("krishijal.ai_routes")
 
@@ -43,63 +42,49 @@ router = APIRouter(prefix="/api/ai", tags=["AI Assistant"])
 @router.post("/chat", response_model=AIChatResponse)
 def chat_with_assistant(
     payload: AIChatRequest,
-    current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
+    current_farmer: Farmer = Depends(get_current_farmer),
     db: Session = Depends(get_db),
 ):
-    """Ask an agronomic or irrigation question grounded in the farmer's live field and sensor telemetry.
-    Strictly isolated to the authenticated farmer's fields and telemetry.
+    """Ask an agronomic or irrigation question grounded in the authenticated farmer's real data.
+    Never trusts client-supplied farmer_id; strictly scoped to current_farmer.
     """
-    farmer = current_farmer
-    if not farmer and payload.farmer_id:
-        farmer = db.query(Farmer).filter(Farmer.farmer_id == payload.farmer_id.strip()).first()
-
-    # If field_id is specified and no farmer identified yet, resolve owner of that field
-    if not farmer and payload.field_id:
+    if payload.field_id:
         fld = db.query(Field).filter(Field.field_id == payload.field_id.strip()).first()
-        if fld and fld.farmer_id:
-            farmer = db.query(Farmer).filter(Farmer.farmer_id == fld.farmer_id).first()
+        if not fld:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Field '{payload.field_id}' not found.",
+            )
+        if fld.farmer_id != current_farmer.farmer_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: You do not have permission to query another farmer's field.",
+            )
 
-    # Demonstration / guest fallback so AI assistant works seamlessly in demo mode
-    if not farmer:
-        farmer = db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first()
-        if not farmer:
-            farmer = db.query(Farmer).first()
-
-    if not farmer:
-        # Auto-provision demonstration farmer account so AI Assistant is never blocked
-        demo_farmer = Farmer(
-            farmer_id="frm-001",
-            farmer_name="Rajesh Kumar (Farmer)",
-            email="rajesh.farmer@example.com",
-            mobile_number="9876543210",
-            state="Karnataka",
-            district="Dharwad",
-            village="Navalgund",
-            preferred_language="en",
-        )
-        try:
-            db.add(demo_farmer)
-            db.commit()
-            db.refresh(demo_farmer)
-            farmer = demo_farmer
-        except Exception:
-            db.rollback()
-            farmer = db.query(Farmer).first()
+    try:
+        check_sarvam_rate_limit(current_farmer.farmer_id, bucket="chat")
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
     assistant_msg, grounding, model_label, detected_lang = process_farmer_ai_query(
         db=db,
-        farmer=farmer,
+        farmer=current_farmer,
         message=payload.message,
         field_id=payload.field_id,
         session_id=payload.session_id or "default",
-        preferred_language=payload.language or "auto",
+        preferred_language=payload.language or current_farmer.preferred_language or "auto",
     )
+
+    ml_model_used = grounding.ml_prediction.model_used if grounding and grounding.ml_prediction else None
+    explanation_source = (grounding.explanation_provider if grounding else None) or model_label
 
     return AIChatResponse(
         message_id=assistant_msg.message_id,
         role="assistant",
         content=assistant_msg.content,
         model_used=model_label,
+        ml_model_used=ml_model_used,
+        explanation_source=explanation_source,
         is_pretrained=True,
         context_grounding=grounding,
         language=detected_lang,
@@ -108,112 +93,85 @@ def chat_with_assistant(
 
 
 @router.post("/tts")
-def text_to_speech(payload: TTSRequest):
-    """Converts agronomic assistant text to natural speech in Telugu, Hindi, or English using genuine gTTS."""
-    lang = (payload.language or "en").lower().strip()
-    if "te" in lang:
-        tts_lang = "te"
-        tld = "co.in"
-    elif "hi" in lang:
-        tts_lang = "hi"
-        tld = "co.in"
-    else:
-        tts_lang = "en"
-        tld = "co.in"
-
-    speech_text = localize_agronomic_text_for_speech(payload.text, tts_lang)
-    if not speech_text:
-        raise HTTPException(status_code=400, detail="Text cannot be empty for TTS")
+def text_to_speech(
+    payload: TTSRequest,
+    current_farmer: Farmer = Depends(get_current_farmer),
+):
+    """Synthesizes natural spoken audio in English, Hindi, or Kannada via Sarvam AI Bulbul TTS."""
+    target_lang = (payload.language or current_farmer.preferred_language or "en").strip()
 
     try:
-        fp = io.BytesIO()
-        tts = gTTS(text=speech_text[:1800], lang=tts_lang, tld=tld, slow=False)
-        tts.write_to_fp(fp)
-        fp.seek(0)
-        return StreamingResponse(
-            fp,
-            media_type="audio/mpeg",
-            headers={
-                "Content-Disposition": f"inline; filename=speech_{tts_lang}.mp3",
-                "X-TTS-Language": tts_lang,
-                "X-TTS-Voice": f"Google Speech ({tts_lang}-IN)",
-            }
+        check_sarvam_rate_limit(current_farmer.farmer_id, bucket="tts")
+        audio_bytes, media_type, voice_label = synthesize_speech_with_sarvam(
+            text=payload.text,
+            language=target_lang,
         )
-    except Exception as e:
-        logger.error(f"TTS Synthesis error: {e}")
-        raise HTTPException(status_code=500, detail=f"TTS synthesis error: {str(e)}")
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+    return StreamingResponse(
+        io.BytesIO(audio_bytes),
+        media_type=media_type,
+        headers={
+            "Content-Disposition": "inline; filename=krishijal_voice.mp3",
+            "X-TTS-Provider": "Sarvam AI",
+            "X-TTS-Voice": voice_label,
+        },
+    )
 
 
 @router.post("/transcribe", response_model=AudioTranscribeResponse)
 async def transcribe_audio_file(
     file: UploadFile = File(...),
-    language: str = Form("auto")
+    language: str = Form("auto"),
+    current_farmer: Farmer = Depends(get_current_farmer),
 ):
-    """Transcribes spoken audio in Telugu, Hindi, or English using SpeechRecognition."""
-    recognizer = sr.Recognizer()
-
-    lang_map = {
-        "te": "te-IN",
-        "te-IN": "te-IN",
-        "hi": "hi-IN",
-        "hi-IN": "hi-IN",
-        "en": "en-IN",
-        "en-IN": "en-IN",
-        "en-US": "en-US",
-    }
-    sr_lang = lang_map.get(language, "en-IN")
+    """Transcribes farmer speech in English, Hindi, or Kannada using Sarvam AI (`saaras:v4`).
+    Validates upload size/MIME, processes strictly in memory, and never persists raw audio.
+    """
+    content = await file.read()
+    effective_lang = language if (language and language.lower() != "auto") else "auto"
 
     try:
-        content = await file.read()
-        audio_file = io.BytesIO(content)
-        with sr.AudioFile(audio_file) as source:
-            audio_data = recognizer.record(source)
+        check_sarvam_rate_limit(current_farmer.farmer_id, bucket="stt")
+        result = transcribe_with_sarvam(
+            audio_bytes=content,
+            filename=file.filename,
+            content_type=file.content_type,
+            language=effective_lang,
+        )
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
-        recognized_text = recognizer.recognize_google(audio_data, language=sr_lang)
-        det_lang = detect_message_language(recognized_text, language)
+    if not result.get("transcript"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No speech detected in audio recording. Please speak clearly and try again.",
+        )
 
-        return AudioTranscribeResponse(
-            text=recognized_text,
-            language=det_lang,
-            confidence=0.95
-        )
-    except sr.UnknownValueError:
-        raise HTTPException(
-            status_code=400,
-            detail="Speech was not understood or audio was unclear. Please speak again."
-        )
-    except sr.RequestError as e:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Speech recognition service error: {str(e)}"
-        )
-    except Exception as e:
-        logger.warning(f"Audio transcription format issue: {e}")
-        raise HTTPException(
-            status_code=400,
-            detail="Audio format not directly decodeable. Please use browser speech recognition or standard PCM audio."
-        )
+    return AudioTranscribeResponse(
+        text=result["transcript"],
+        language=result["normalized_language"],
+        language_code=result.get("language_code"),
+        provider=result.get("provider", "sarvam-saaras:v4"),
+        confidence=0.95,
+    )
 
 
 @router.get("/history", response_model=ConversationHistoryResponse)
 def get_conversation_history(
     limit: int = Query(50, ge=1, le=200),
     session_id: Optional[str] = Query(None, description="Optional session filter"),
-    current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
+    current_farmer: Farmer = Depends(get_current_farmer),
     db: Session = Depends(get_db),
 ):
-    """Retrieve the authenticated farmer's chat history with the KrishiJal AI Assistant.
-    Enforces strict user isolation.
-    """
-    farmer = current_farmer
-    if not farmer:
-        # Fallback to demo farmer for guest/demonstration mode
-        farmer = db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first() or db.query(Farmer).first()
-
-    if not farmer:
-        return ConversationHistoryResponse(messages=[], total_messages=0)
-
-    messages = get_farmer_chat_history(db=db, farmer_id=farmer.farmer_id, limit=limit, session_id=session_id)
+    """Retrieve the authenticated farmer's chat history strictly isolated by JWT identity."""
+    messages = get_farmer_chat_history(
+        db=db,
+        farmer_id=current_farmer.farmer_id,
+        limit=limit,
+        session_id=session_id,
+    )
     items = [ChatMessageItem.model_validate(m) for m in messages]
     return ConversationHistoryResponse(
         messages=items,
@@ -223,24 +181,17 @@ def get_conversation_history(
 
 @router.get("/sessions")
 def get_chat_sessions(
-    current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
+    current_farmer: Farmer = Depends(get_current_farmer),
     db: Session = Depends(get_db),
 ):
-    """List distinct chat sessions for the farmer with preview snippets and activity dates."""
-    farmer = current_farmer
-    if not farmer:
-        farmer = db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first() or db.query(Farmer).first()
-
-    if not farmer:
-        return {"sessions": []}
-
+    """List distinct chat sessions belonging strictly to the authenticated farmer."""
     rows = (
         db.query(
             ChatMessage.session_id,
             func.max(ChatMessage.created_at).label("last_active"),
             func.count(ChatMessage.message_id).label("msg_count"),
         )
-        .filter(ChatMessage.farmer_id == farmer.farmer_id)
+        .filter(ChatMessage.farmer_id == current_farmer.farmer_id)
         .group_by(ChatMessage.session_id)
         .order_by(func.max(ChatMessage.created_at).desc())
         .limit(40)
@@ -252,7 +203,7 @@ def get_chat_sessions(
         first_msg = (
             db.query(ChatMessage.content)
             .filter(
-                ChatMessage.farmer_id == farmer.farmer_id,
+                ChatMessage.farmer_id == current_farmer.farmer_id,
                 ChatMessage.session_id == r.session_id,
                 ChatMessage.role == "user",
             )
@@ -272,36 +223,46 @@ def get_chat_sessions(
 @router.delete("/sessions/{session_id}")
 def delete_chat_session(
     session_id: str,
-    current_farmer: Optional[Farmer] = Depends(get_optional_current_farmer),
+    current_farmer: Farmer = Depends(get_current_farmer),
     db: Session = Depends(get_db),
 ):
-    """Delete all messages associated with a specific chat session."""
-    farmer = current_farmer
-    if not farmer:
-        farmer = db.query(Farmer).filter(Farmer.farmer_id == "frm-001").first() or db.query(Farmer).first()
-
-    if farmer:
-        db.query(ChatMessage).filter(
-            ChatMessage.farmer_id == farmer.farmer_id,
-            ChatMessage.session_id == session_id,
-        ).delete()
-        db.commit()
+    """Delete all messages in a session belonging strictly to the authenticated farmer."""
+    db.query(ChatMessage).filter(
+        ChatMessage.farmer_id == current_farmer.farmer_id,
+        ChatMessage.session_id == session_id,
+    ).delete()
+    db.commit()
     return {"status": "deleted", "session_id": session_id}
 
 
 @router.get("/health", response_model=AIHealthResponse)
 def check_ai_health():
-    """Health check for the AI assistant and local LLM runtime (Ollama / Fallback Engine)."""
+    """Health check reporting Sarvam AI and Ollama availability without exposing credentials."""
+    sarvam_ok = is_sarvam_configured()
     ollama_ok = check_ollama_status()
+    provider = (
+        "Sarvam AI + KrishiJal ML Grounding"
+        if sarvam_ok
+        else "Ollama Local Edge LLM"
+        if ollama_ok
+        else "KrishiJal Agronomic Expert Engine"
+    )
+    model = (
+        settings.SARVAM_CHAT_MODEL
+        if sarvam_ok
+        else settings.OLLAMA_MODEL
+        if ollama_ok
+        else "krishijal-telemetry-rules-v2"
+    )
     return AIHealthResponse(
         status="healthy",
-        provider="Ollama Local Edge LLM" if ollama_ok else "KrishiJal Agronomic Expert Engine",
-        model=settings.OLLAMA_MODEL if ollama_ok else "krishijal-telemetry-rules-v1",
+        provider=provider,
+        model=model,
         is_pretrained=True,
-        description=(
-            "Utilizes a pretrained open-weights foundation language model (Llama 3.2 3B) "
-            "with zero-shot prompt injection of real-time IoT sensor telemetry and micro-weather forecasts. "
-            "No foundation model was trained from scratch."
-        ),
+        description="Multilingual Voice & Agronomic Assistant (English, Hindi, Kannada) with live sensor, weather, alert, and ML prediction grounding.",
+        sarvam_configured=sarvam_ok,
         ollama_available=ollama_ok,
+        stt_model=settings.SARVAM_STT_MODEL,
+        tts_model=settings.SARVAM_TTS_MODEL,
+        chat_model=settings.SARVAM_CHAT_MODEL,
     )

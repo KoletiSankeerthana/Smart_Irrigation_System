@@ -46,6 +46,7 @@ import {
   Languages
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
+import { useTranslation } from '@/lib/languageContext';
 import { apiService } from '@/lib/apiService';
 import { fieldDataService } from '@/lib/fieldDataService';
 import { AIChatMessage, AIHealthStatus, Field } from '@/types';
@@ -59,7 +60,7 @@ interface ChatSession {
   messages: AIChatMessage[];
 }
 
-type LanguageCode = 'auto' | 'en' | 'hi' | 'te';
+type LanguageCode = 'auto' | 'en' | 'hi' | 'kn' | 'te';
 
 interface LanguageOption {
   code: LanguageCode;
@@ -70,9 +71,10 @@ interface LanguageOption {
 }
 
 const LANGUAGES: LanguageOption[] = [
-  { code: 'auto', label: 'Auto Detect', nativeLabel: 'Auto (తెలుగు / हिन्दी / En)', flag: '🌐', speechCode: 'en-IN' },
-  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు (Telugu)', flag: '🌾', speechCode: 'te-IN' },
+  { code: 'auto', label: 'Auto Detect', nativeLabel: 'Auto (ಕನ್ನಡ / हिन्दी / En)', flag: '🌐', speechCode: 'en-IN' },
   { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी (Hindi)', flag: '🇮🇳', speechCode: 'hi-IN' },
+  { code: 'kn', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ (Kannada)', flag: '🌾', speechCode: 'kn-IN' },
+  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు (Telugu)', flag: '🌱', speechCode: 'te-IN' },
   { code: 'en', label: 'English', nativeLabel: 'English (India)', flag: '🇬🇧', speechCode: 'en-IN' },
 ];
 
@@ -121,6 +123,28 @@ const MULTILINGUAL_PROMPTS: Record<string, { title: string; subtitle: string; pr
       prompt: "क्या कल बारिश होगी? मौसम का सिंचाई पर क्या असर होगा?",
     },
   ],
+  kn: [
+    {
+      title: "🌾 ನನ್ನ ಎಲ್ಲಾ ಜಮೀನುಗಳು",
+      subtitle: "ನೋಂದಾಯಿತ ಎಲ್ಲಾ ಜಮೀನುಗಳ ಮಣ್ಣಿನ ತೇವಾಂಶ ಮತ್ತು ಸ್ಥಿತಿಯನ್ನು ಪರಿಶೀಲಿಸಿ",
+      prompt: "ನನ್ನ ಎಲ್ಲಾ ಜಮೀನುಗಳ ಪಟ್ಟಿ ಮತ್ತು ಅವುಗಳ ಮಣ್ಣಿನ ತೇವಾಂಶದ ಮಟ್ಟವನ್ನು ತಿಳಿಸಿ",
+    },
+    {
+      title: "💧 ನೀರಾವರಿ ಶಿಫಾರಸು",
+      subtitle: "ಮಣ್ಣಿನ ತೇವಾಂಶ ಮತ್ತು ಹವಾಮಾನದ ಆಧಾರದ ಮೇಲೆ ನೀರಿನ ಅಗತ್ಯವನ್ನು ಲೆಕ್ಕಹಾಕಿ",
+      prompt: "ಇಂದು ನನ್ನ ಬೆಳೆಗೆ ನೀರು ಹರಿಸುವ ಅಗತ್ಯವಿದೆಯೇ?",
+    },
+    {
+      title: "📊 ಜಮೀನುಗಳ ಹೋಲಿಕೆ",
+      subtitle: "ಯಾವ ಜಮೀನಿಗೆ ತಕ್ಷಣ ನೀರಾವರಿ ಅಗತ್ಯವಿದೆ ಎಂದು ತಿಳಿಯಿರಿ",
+      prompt: "ಯಾವ ಜಮೀನಿಗೆ ಹೆಚ್ಚು ನೀರು ಬೇಕಾಗಿದೆ? ತೇವಾಂಶದ ಮಟ್ಟವನ್ನು ಹೋಲಿಸಿ.",
+    },
+    {
+      title: "🌦️ ಮಳೆ ಮತ್ತು ಹವಾಮಾನ ಮುನ್ಸೂಚನೆ",
+      subtitle: "ಮುಂದಿನ ಮಳೆ ಮುನ್ಸೂಚನೆ ನೋಡಿ ಅನಾವಶ್ಯಕ ಪಂಪ್ ಚಾಲನೆ ತಪ್ಪಿಸಿ",
+      prompt: "ನಾಳೆ ಮಳೆಯಾಗುತ್ತದೆಯೇ? ಹವಾಮಾನವು ನನ್ನ ನೀರಾವರಿ ವೇಳಾಪಟ್ಟಿಯ ಮೇಲೆ ಹೇಗೆ ಪರಿಣಾಮ ಬೀರುತ್ತದೆ?",
+    },
+  ],
   te: [
     {
       title: "🌾 నా పొలాల జాబితా",
@@ -159,6 +183,13 @@ const SUGGESTION_CHIPS: Record<string, string[]> = {
     "क्या कल बारिश होगी?",
     "किस खेत को सबसे ज्यादा पानी की जरूरत है?",
     "सिंचाई का शेड्यूल बताओ।",
+  ],
+  kn: [
+    "ಇಂದು ನನ್ನ ಜಮೀನಿಗೆ ನೀರಾವರಿ ಅಗತ್ಯವಿದೆಯೇ?",
+    "ನನ್ನ ಮಣ್ಣಿನ ತೇವಾಂಶ ಎಷ್ಟಿದೆ?",
+    "ನಾಳೆ ಮಳೆಯಾಗುತ್ತದೆಯೇ?",
+    "ಯಾವ ಜಮೀನಿಗೆ ಹೆಚ್ಚು ನೀರು ಬೇಕಾಗಿದೆ?",
+    "ನನ್ನ ನೀರಾವರಿ ವೇಳಾಪಟ್ಟಿಯನ್ನು ವಿವರಿಸಿ.",
   ],
   te: [
     "ఈ రోజు నా పొలానికి నీరు పెట్టాలా?",
@@ -221,6 +252,7 @@ const ACTIVE_SESSION_KEY = 'krishijal_active_session_id';
 
 export default function AIAssistantPage() {
   const { user } = useAuth();
+  const { lang: uiLang, setLanguage: setUiLanguage, t } = useTranslation();
   
   // Field and Backend State
   const [fields, setFields] = useState<Field[]>([]);
@@ -256,6 +288,9 @@ export default function AIAssistantPage() {
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [autoSpeakNext, setAutoSpeakNext] = useState<boolean>(false);
   const [isLangMenuOpen, setIsLangMenuOpen] = useState<boolean>(false);
+  const [recognizedTranscript, setRecognizedTranscript] = useState<string | null>(null);
+  const [spokenMsgIds, setSpokenMsgIds] = useState<Record<string, boolean>>({});
+  const audioCacheRef = useRef<Map<string, string>>(new Map());
 
   // Session Renaming State
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
@@ -304,7 +339,7 @@ export default function AIAssistantPage() {
     }
 
     initEnvironment();
-  }, []);
+  }, [user?.id]);
 
   // 2. Load Sessions from localStorage & Sync with Backend
   useEffect(() => {
@@ -417,8 +452,13 @@ export default function AIAssistantPage() {
   const currentMessages = activeSession ? activeSession.messages : [];
   const selectedField = fields.find((f) => f.id === selectedFieldId);
 
-  // Determine current active prompt language
-  const promptLang = selectedLanguage === 'auto' ? 'en' : selectedLanguage;
+  // Sync local selector back to global header/settings language when global language changes
+  useEffect(() => {
+    setSelectedLanguage('auto');
+  }, [uiLang]);
+
+  // Determine current active prompt language (synced with global UI language when auto)
+  const promptLang = selectedLanguage === 'auto' ? uiLang : selectedLanguage;
   const currentPrompts = MULTILINGUAL_PROMPTS[promptLang] || MULTILINGUAL_PROMPTS.en;
   const currentChips = SUGGESTION_CHIPS[promptLang] || SUGGESTION_CHIPS.en;
 
@@ -615,9 +655,10 @@ export default function AIAssistantPage() {
       }
 
       const wavBlob = encodeWAV(merged, 16000);
-      const res = await apiService.ai.transcribeAudio(wavBlob, selectedLanguage);
+      const res = await apiService.ai.transcribeAudio(wavBlob, promptLang || selectedLanguage);
       if (res && res.text) {
         setInputMessage(res.text);
+        setRecognizedTranscript(res.text);
         if (autoSend && res.text.trim()) {
           handleSendMessage(res.text, true);
         }
@@ -652,10 +693,17 @@ export default function AIAssistantPage() {
   const startVoiceRecognition = () => {
     stopAnyAudio();
     setMicError(null);
+    setRecognizedTranscript(null);
+
+    // Prefer Sarvam AI backend audio transcription whenever Sarvam is configured on server
+    if (health?.sarvam_configured) {
+      startAudioRecordingFallback();
+      return;
+    }
 
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      // If native SpeechRecognition isn't available, fall back directly to microphone recording
+      // If native SpeechRecognition isn't available, fall back directly to backend Sarvam recording
       startAudioRecordingFallback();
       return;
     }
@@ -670,9 +718,11 @@ export default function AIAssistantPage() {
       recognition.interimResults = true;
 
       // Select BCP-47 speech recognition language tag
+      const effectiveVoiceLang = selectedLanguage === 'auto' ? uiLang : selectedLanguage;
       let langTag = 'en-IN';
-      if (selectedLanguage === 'te') langTag = 'te-IN';
-      else if (selectedLanguage === 'hi') langTag = 'hi-IN';
+      if (effectiveVoiceLang === 'kn') langTag = 'kn-IN';
+      else if (effectiveVoiceLang === 'hi') langTag = 'hi-IN';
+      else if (effectiveVoiceLang === 'te') langTag = 'te-IN';
       else langTag = 'en-IN';
 
       recognition.lang = langTag;
@@ -695,6 +745,9 @@ export default function AIAssistantPage() {
         const combined = (final || interim).trim();
         if (combined) {
           setInputMessage(combined);
+          if (final.trim()) {
+            setRecognizedTranscript(final.trim());
+          }
         }
       };
 
@@ -824,10 +877,11 @@ export default function AIAssistantPage() {
     messageId: string,
     content: string,
     msgLang?: string,
-    explicitLang?: 'te' | 'hi' | 'en'
+    explicitLang?: 'kn' | 'te' | 'hi' | 'en',
+    forceReplay: boolean = false
   ) => {
-    // If clicking same message while already playing and loaded, toggle pause/resume
-    if (playingMsgId === messageId && !audioLoadingId) {
+    // If clicking same message while already playing and loaded (and not forcing replay), toggle pause/resume
+    if (!forceReplay && playingMsgId === messageId && !audioLoadingId) {
       handleTogglePauseVoice(messageId);
       return;
     }
@@ -839,24 +893,21 @@ export default function AIAssistantPage() {
     setAudioLoadingId(messageId);
     setPlayingMsgId(messageId);
     setIsAudioPaused(false);
+    setMicError(null);
 
-    // 1. Determine target language:
-    // If user explicitly picked a voice pill (te/hi/en), prioritize that!
-    // Else if selectedLanguage in header is 'te' or 'hi', prioritize that!
-    // Else detect from script / msgLang
-    let targetLang: 'te' | 'hi' | 'en' = 'en';
+    // 1. Determine target language respecting farmer's selected language
+    let targetLang: 'kn' | 'te' | 'hi' | 'en' = 'en';
+    const effectiveSelected = selectedLanguage === 'auto' ? uiLang : selectedLanguage;
     if (explicitLang) {
       targetLang = explicitLang;
-    } else if (selectedLanguage === 'te') {
-      targetLang = 'te';
-    } else if (selectedLanguage === 'hi') {
-      targetLang = 'hi';
+    } else if (effectiveSelected === 'kn' || effectiveSelected === 'hi' || effectiveSelected === 'te') {
+      targetLang = effectiveSelected;
+    } else if (msgLang === 'kn' || /[\u0C80-\u0CFF]/.test(content)) {
+      targetLang = 'kn';
     } else if (msgLang === 'te' || /[\u0C00-\u0C7F]/.test(content)) {
       targetLang = 'te';
     } else if (msgLang === 'hi' || /[\u0900-\u097F]/.test(content)) {
       targetLang = 'hi';
-    } else if (selectedLanguage === 'en' || msgLang === 'en') {
-      targetLang = 'en';
     } else {
       targetLang = 'en';
     }
@@ -867,135 +918,44 @@ export default function AIAssistantPage() {
       return;
     }
 
-    // 2. Multilingual Voice Strategy:
-    // For Telugu and Hindi, ALWAYS use genuine Google Multilingual TTS (te-IN / hi-IN)
-    // because Windows browsers lack genuine Indic voices or use robotic English synthesizers.
-    const isIndicLanguage = targetLang === 'te' || targetLang === 'hi';
+    const voiceLabelMap: Record<string, string> = {
+      kn: 'Sarvam AI (ಕನ್ನಡ • kn-IN)',
+      hi: 'Sarvam AI (हिन्दी • hi-IN)',
+      te: 'Sarvam AI (తెలుగు • te-IN)',
+      en: 'Sarvam AI (English • en-IN)',
+    };
+    const voiceLabel = voiceLabelMap[targetLang] || voiceLabelMap.en;
 
-    if (isIndicLanguage) {
-      try {
-        setAudioSourceType('backend');
-        const voiceLabel = targetLang === 'te' 
-          ? 'Google Speech (Telugu • te-IN)' 
-          : 'Google Speech (Hindi • hi-IN)';
-        setActiveVoiceName(voiceLabel);
-        setActiveVoiceLang(targetLang);
-
-        const audioBlob = await apiService.ai.synthesizeSpeech(cleanSpeechText.slice(0, 1800), targetLang);
-
-        // Verification token: if user clicked Stop or another voice while fetching, abort immediately!
-        if (activeAudioTokenRef.current !== token) {
-          return;
-        }
-
-        const audioUrl = URL.createObjectURL(audioBlob);
-        activeAudioUrlRef.current = audioUrl;
-        const audio = new Audio();
-        audioPlayerRef.current = audio;
-
-        audio.onended = () => {
-          if (activeAudioTokenRef.current === token) {
-            stopAnyAudio();
-          }
-        };
-
-        audio.onerror = (err) => {
-          console.warn('Audio playback error:', err);
-          if (activeAudioTokenRef.current === token) {
-            stopAnyAudio();
-            setMicError(`Voice playback error for ${voiceLabel}. Please try again.`);
-          }
-        };
-
-        audio.src = audioUrl;
-        setAudioLoadingId(null);
-
-        if (activeAudioTokenRef.current !== token) {
-          audio.pause();
-          audio.src = '';
-          return;
-        }
-
-        try {
-          await audio.play();
-        } catch (playErr: any) {
-          if (playErr.name !== 'AbortError') {
-            console.warn('Playback error:', playErr);
-          }
-          if (activeAudioTokenRef.current === token) {
-            stopAnyAudio();
-          }
-        }
-        return;
-      } catch (err: any) {
-        console.warn('Backend multilingual TTS playback error:', err);
-        if (activeAudioTokenRef.current === token) {
-          stopAnyAudio();
-          setMicError(`Voice audio generation failed: ${err.message || 'Service unavailable'}`);
-        }
-        return;
-      }
-    }
-
-    // 3. For English:
-    let matchingVoice: SpeechSynthesisVoice | undefined = undefined;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      const voices = availableVoices.length > 0 ? availableVoices : window.speechSynthesis.getVoices();
-      matchingVoice = voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith('en-in')) ||
-                      voices.find(v => v.lang.toLowerCase().startsWith('en'));
-    }
-
-    if (matchingVoice) {
-      try {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(cleanSpeechText.slice(0, 1200));
-        utterance.voice = matchingVoice;
-        utterance.lang = matchingVoice.lang;
-        utterance.rate = 0.95;
-
-        setAudioSourceType('browser');
-        setActiveVoiceName(`${matchingVoice.name} (${matchingVoice.lang})`);
-        setActiveVoiceLang('en');
-
-        utterance.onend = () => {
-          if (activeAudioTokenRef.current === token) stopAnyAudio();
-        };
-        utterance.onerror = (e) => {
-          console.warn('Browser speech synthesis error:', e);
-          if (activeAudioTokenRef.current === token) stopAnyAudio();
-        };
-
-        if (activeAudioTokenRef.current !== token) return;
-
-        window.speechSynthesis.speak(utterance);
-        setAudioLoadingId(null);
-        return;
-      } catch (err) {
-        console.warn('Browser speech synthesis exception, falling back to backend TTS:', err);
-      }
-    }
-
-    // Final fallback for English using backend Google TTS
     try {
       setAudioSourceType('backend');
-      const voiceLabel = 'Google Speech (Indian English • en-IN)';
       setActiveVoiceName(voiceLabel);
-      setActiveVoiceLang('en');
+      setActiveVoiceLang(targetLang);
 
-      const audioBlob = await apiService.ai.synthesizeSpeech(cleanSpeechText.slice(0, 1800), 'en');
-      if (activeAudioTokenRef.current !== token) return;
+      const cacheKey = `${messageId}:${targetLang}`;
+      let audioUrl = audioCacheRef.current.get(cacheKey) || null;
+      if (!audioUrl) {
+        const audioBlob = await apiService.ai.synthesizeSpeech(cleanSpeechText.slice(0, 2300), targetLang);
+        if (activeAudioTokenRef.current !== token) return;
+        audioUrl = URL.createObjectURL(audioBlob);
+        audioCacheRef.current.set(cacheKey, audioUrl);
+      }
 
-      const audioUrl = URL.createObjectURL(audioBlob);
-      activeAudioUrlRef.current = audioUrl;
+      // Note: Do NOT assign activeAudioUrlRef when cached so stopAnyAudio doesn't revoke cached replay URL
       const audio = new Audio();
       audioPlayerRef.current = audio;
 
       audio.onended = () => {
-        if (activeAudioTokenRef.current === token) stopAnyAudio();
+        setSpokenMsgIds(prev => ({ ...prev, [messageId]: true }));
+        if (activeAudioTokenRef.current === token) {
+          stopAnyAudio();
+        }
       };
 
       audio.onerror = () => {
-        if (activeAudioTokenRef.current === token) stopAnyAudio();
+        if (activeAudioTokenRef.current === token) {
+          stopAnyAudio();
+          setMicError(`Audio playback failed for ${voiceLabel}. Written response remains available above.`);
+        }
       };
 
       audio.src = audioUrl;
@@ -1007,14 +967,18 @@ export default function AIAssistantPage() {
         return;
       }
 
-      try {
-        await audio.play();
-      } catch {
-        if (activeAudioTokenRef.current === token) stopAnyAudio();
-      }
+      setSpokenMsgIds(prev => ({ ...prev, [messageId]: true }));
+      await audio.play();
+      return;
     } catch (err: any) {
-      console.warn('English TTS fallback error:', err);
-      if (activeAudioTokenRef.current === token) stopAnyAudio();
+      console.warn('Sarvam TTS unavailable:', err);
+      if (activeAudioTokenRef.current === token) {
+        stopAnyAudio();
+        setMicError(
+          `${err?.message || 'Sarvam audio synthesis unavailable.'} Text response remains available.`
+        );
+      }
+      return;
     }
   };
 
@@ -1032,6 +996,7 @@ export default function AIAssistantPage() {
 
     setErrorText(null);
     setMicError(null);
+    setRecognizedTranscript(null);
     setInputMessage('');
 
     const userMsg: AIChatMessage = {
@@ -1068,7 +1033,7 @@ export default function AIAssistantPage() {
         selectedField?.id || undefined,
         undefined,
         activeSession?.id || activeSessionId,
-        selectedLanguage
+        promptLang
       );
 
       setSessions(prev => prev.map(s => {
@@ -1154,7 +1119,7 @@ export default function AIAssistantPage() {
               className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white font-medium text-xs shadow-xs transition-all border border-emerald-600/40"
             >
               <Plus className="h-4 w-4 text-emerald-200 shrink-0" />
-              <span>New chat</span>
+              <span>{t.aiPage.newChat}</span>
             </button>
             <button
               onClick={() => setIsSidebarOpen(false)}
@@ -1173,7 +1138,7 @@ export default function AIAssistantPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search chats..."
+                placeholder={t.aiPage.searchChats}
                 className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-emerald-950/50 border border-emerald-800/40 text-xs text-slate-200 placeholder-slate-400 focus:outline-hidden focus:border-emerald-500"
               />
               {searchQuery && (
@@ -1313,11 +1278,8 @@ export default function AIAssistantPage() {
               {/* Model & Voice Title */}
               <div className="flex items-center gap-1.5 bg-slate-100/90 hover:bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200/80 transition-colors cursor-pointer">
                 <Bot className="h-4 w-4 text-emerald-700" />
-                <span className="text-xs font-bold text-slate-900">
-                  KrishiJal Voice AI
-                </span>
-                <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded border border-emerald-200 hidden md:inline-block">
-                  తెలుగు • हिन्दी • English
+                <span className="text-xs font-bold text-slate-900 truncate max-w-[160px]">
+                  {t.aiPage.title}
                 </span>
               </div>
             </div>
@@ -1350,6 +1312,9 @@ export default function AIAssistantPage() {
                         type="button"
                         onClick={() => {
                           setSelectedLanguage(l.code);
+                          if (l.code === 'en' || l.code === 'hi' || l.code === 'kn') {
+                            setUiLanguage(l.code);
+                          }
                           setIsLangMenuOpen(false);
                         }}
                         className={`w-full flex items-center justify-between px-3 py-2 text-xs text-left transition-colors ${
@@ -1406,7 +1371,7 @@ export default function AIAssistantPage() {
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                 <span>
-                  <strong>FastAPI Backend is offline at localhost:8000.</strong> Telemetry inference will resume once started.
+                  <strong>KrishiJal Backend API is currently unreachable.</strong> Telemetry inference will resume once connected.
                 </span>
               </div>
               <button
@@ -1452,18 +1417,16 @@ export default function AIAssistantPage() {
                   </div>
 
                   <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                    {selectedLanguage === 'te'
+                    {promptLang === 'te'
                       ? 'ఈ రోజు మీ పొలానికి ఎలా సహాయపడగలను?'
-                      : selectedLanguage === 'hi'
+                      : promptLang === 'kn'
+                      ? 'ಇಂದು ನಿಮ್ಮ ಜಮೀನಿಗೆ ನಾನು ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?'
+                      : promptLang === 'hi'
                       ? 'आज मैं आपके खेत के लिए क्या सहायता कर सकता हूँ?'
                       : 'How can I help your farm today?'}
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-500 max-w-md mt-1.5 mb-2">
-                    {selectedLanguage === 'te'
-                      ? 'తెలుగు, హిందీ లేదా ఇంగ్లీషులో మాట్లాడి నేల తేమ, వాతావరణం, నీటిపారుదల సలహాలు పొందండి.'
-                      : selectedLanguage === 'hi'
-                      ? 'हिंदी, तेलुगु या अंग्रेजी में बोलकर अपनी फसल, नमी और सिंचाई की सही जानकारी प्राप्त करें।'
-                      : 'Speak or type in Telugu, Hindi, or English for real-time sensor-grounded irrigation recommendations.'}
+                    {t.aiPage.subtitle}
                   </p>
 
                   {/* Big Voice Button in Hero */}
@@ -1477,13 +1440,7 @@ export default function AIAssistantPage() {
                       className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-emerald-800 hover:bg-emerald-700 text-white font-semibold text-xs shadow-md hover:shadow-lg transition-all border border-emerald-600/40 transform hover:-translate-y-0.5"
                     >
                       <Mic className="h-4 w-4 text-emerald-300 animate-pulse" />
-                      <span>
-                        {selectedLanguage === 'te'
-                          ? 'తెలుగులో మాట్లాడండి (Tap to Speak)'
-                          : selectedLanguage === 'hi'
-                          ? 'हिंदी में बोलें (Tap to Speak)'
-                          : 'Tap to Speak (Voice Query)'}
-                      </span>
+                      <span>{t.aiPage.voiceInputTitle}</span>
                     </button>
                   </div>
 
@@ -1504,7 +1461,7 @@ export default function AIAssistantPage() {
                           </p>
                         </div>
                         <span className="text-[10px] font-semibold text-emerald-700 mt-2.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                          {selectedLanguage === 'te' ? 'ప్రశ్నించండి →' : selectedLanguage === 'hi' ? 'पूछें →' : 'Send query →'}
+                          {t.aiPage.sendBtn} →
                         </span>
                       </button>
                     ))}
@@ -1544,13 +1501,13 @@ export default function AIAssistantPage() {
                     >
                       {/* Model & Source Tag for Assistant */}
                       {!isUser && (
-                        <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-100 text-[11px] text-slate-500">
-                          <div className="flex items-center gap-1 font-semibold text-emerald-800">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-100 text-[11px] text-slate-500">
+                          <div className="flex items-center gap-1.5 font-semibold text-emerald-800">
                             <Sparkles className="h-3 w-3 text-emerald-600" />
-                            <span>KrishiJal Multilingual Engine</span>
+                            <span>{msg.explanation_source || msg.model_used || 'KrishiJal AI Assistant'}</span>
                           </div>
                           <span className="text-[10px] bg-slate-100 text-slate-600 font-medium px-1.5 py-0.2 rounded">
-                            {msg.language === 'te' ? 'తెలుగు' : msg.language === 'hi' ? 'हिन्दी' : 'English'}
+                            {msg.language === 'kn' ? 'ಕನ್ನಡ' : msg.language === 'te' ? 'తెలుగు' : msg.language === 'hi' ? 'हिन्दी' : 'English'}
                           </span>
                         </div>
                       )}
@@ -1558,18 +1515,43 @@ export default function AIAssistantPage() {
                       {/* Render Content */}
                       <MarkdownRenderer content={msg.content} isUser={isUser} />
 
-                      {/* Live Telemetry Grounding Stamp */}
+                      {/* Distinct ML Prediction vs AI Explanation & Telemetry Grounding Stamp */}
+                      {!isUser && msg.context_grounding?.ml_prediction && (
+                        <div className="mt-3 p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 text-[11px] text-emerald-950 space-y-1">
+                          <div className="font-bold flex items-center justify-between gap-2">
+                            <span>ML Model Prediction ({msg.context_grounding.ml_prediction.model_used || 'RandomForest'})</span>
+                            <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[10px] font-semibold">
+                              {msg.context_grounding.ml_prediction.requires_irrigation ? 'Irrigation Required' : 'No Irrigation Needed'}
+                            </span>
+                          </div>
+                          <div className="text-slate-700 flex flex-wrap gap-x-3 gap-y-0.5">
+                            {msg.context_grounding.ml_prediction.recommended_volume_liters !== undefined && (
+                              <span>Water Volume: <strong>{msg.context_grounding.ml_prediction.recommended_volume_liters} L</strong></span>
+                            )}
+                            {msg.context_grounding.ml_prediction.confidence_pct !== undefined && (
+                              <span>Confidence: <strong>{msg.context_grounding.ml_prediction.confidence_pct}%</strong></span>
+                            )}
+                            {msg.context_grounding.ml_prediction.recommended_start_time && (
+                              <span>Window: <strong>{msg.context_grounding.ml_prediction.recommended_start_time}</strong></span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
                       {!isUser && msg.context_grounding?.field_name && (
-                        <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center gap-1.5 bg-slate-50/70 p-2 rounded-xl">
-                          <Radio className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                        <div className={`mt-2.5 pt-2 border-t border-slate-100 text-[11px] flex items-center gap-1.5 p-2 rounded-xl ${msg.context_grounding.is_stale ? 'bg-amber-50 text-amber-900 border border-amber-200' : 'bg-slate-50/70 text-slate-600'}`}>
+                          <Radio className={`h-3.5 w-3.5 shrink-0 ${msg.context_grounding.is_stale ? 'text-amber-600' : 'text-emerald-600'}`} />
                           <span>
                             Grounded in: <strong className="text-slate-800">{msg.context_grounding.field_name}</strong>
                             {msg.context_grounding.latest_soil_moisture !== null && msg.context_grounding.latest_soil_moisture !== undefined && (
                               <> • Soil Moisture: <strong>{msg.context_grounding.latest_soil_moisture}%</strong></>
                             )}
-                            {msg.context_grounding.moisture_status && (
-                              <> • Status: <strong className="capitalize">{msg.context_grounding.moisture_status}</strong></>
+                            {msg.context_grounding.staleness_note && (
+                              <> • {msg.context_grounding.staleness_note}</>
                             )}
+                            {msg.context_grounding.active_alerts_count ? (
+                              <> • Alerts: <strong>{msg.context_grounding.active_alerts_count}</strong></>
+                            ) : null}
                           </span>
                         </div>
                       )}
@@ -1632,32 +1614,47 @@ export default function AIAssistantPage() {
                                 <button
                                   type="button"
                                   onClick={() => handlePlayVoiceResponse(msg.message_id, msg.content, msg.language)}
-                                  className="px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80 shadow-xs"
+                                  className="px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80 shadow-xs"
                                   title="Listen to response"
+                                  data-testid="play-audio-btn"
                                 >
                                   <Volume2 className="h-3.5 w-3.5 text-emerald-700" />
                                   <span>
-                                    {msg.language === 'te'
+                                    {msg.language === 'kn'
+                                      ? '🌾 ಕೇಳಿ (ಕನ್ನಡ)'
+                                      : msg.language === 'te'
                                       ? '🌾 వినండి (Telugu)'
                                       : msg.language === 'hi'
-                                      ? '🇮🇳 सुनें (Hindi)'
+                                      ? '🇮🇳 सुनें (हिन्दी)'
                                       : '🔊 Listen (English)'}
                                   </span>
                                 </button>
-                                {msg.language !== 'te' && (
+                                {spokenMsgIds[msg.message_id] && (
                                   <button
                                     type="button"
-                                    onClick={() => handlePlayVoiceResponse(msg.message_id, msg.content, 'te', 'te')}
-                                    className="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 transition-colors"
-                                    title="Listen in Telugu voice"
+                                    onClick={() => handlePlayVoiceResponse(msg.message_id, msg.content, msg.language, undefined, true)}
+                                    className="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-800 hover:bg-emerald-900 text-white flex items-center gap-1 transition-colors"
+                                    title="Replay voice response"
+                                    data-testid="replay-audio-btn"
                                   >
-                                    🌾 తెలుగు
+                                    <RotateCcw className="h-3 w-3" />
+                                    <span>Replay</span>
+                                  </button>
+                                )}
+                                {msg.language !== 'kn' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePlayVoiceResponse(msg.message_id, msg.content, 'kn', 'kn', true)}
+                                    className="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 transition-colors"
+                                    title="Listen in Kannada voice"
+                                  >
+                                    🌾 ಕನ್ನಡ
                                   </button>
                                 )}
                                 {msg.language !== 'hi' && (
                                   <button
                                     type="button"
-                                    onClick={() => handlePlayVoiceResponse(msg.message_id, msg.content, 'hi', 'hi')}
+                                    onClick={() => handlePlayVoiceResponse(msg.message_id, msg.content, 'hi', 'hi', true)}
                                     className="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 transition-colors"
                                     title="Listen in Hindi voice"
                                   >
@@ -1667,7 +1664,7 @@ export default function AIAssistantPage() {
                                 {msg.language !== 'en' && (
                                   <button
                                     type="button"
-                                    onClick={() => handlePlayVoiceResponse(msg.message_id, msg.content, 'en', 'en')}
+                                    onClick={() => handlePlayVoiceResponse(msg.message_id, msg.content, 'en', 'en', true)}
                                     className="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 transition-colors"
                                     title="Listen in English voice"
                                   >
@@ -1737,9 +1734,11 @@ export default function AIAssistantPage() {
                       <span className="h-2 w-2 rounded-full bg-emerald-600 animate-bounce" style={{ animationDelay: '300ms' }} />
                     </div>
                     <span>
-                      {selectedLanguage === 'te'
+                      {promptLang === 'kn'
+                        ? 'ಜಮೀನಿನ ಸೆನ್ಸರ್ ಮತ್ತು ML ಮಾದರಿಯನ್ನು ವಿಶ್ಲೇಷಿಸಲಾಗುತ್ತಿದೆ...'
+                        : promptLang === 'te'
                         ? 'నేల తేమ రీడింగ్‌లను విశ్లేషిస్తోంది...'
-                        : selectedLanguage === 'hi'
+                        : promptLang === 'hi'
                         ? 'खेत के सेंसर डेटा का विश्लेषण हो रहा है...'
                         : 'Analyzing field telemetry & evaluating irrigation physics...'}
                     </span>
@@ -1813,7 +1812,7 @@ export default function AIAssistantPage() {
                             : 'Listening...'}
                         </span>
                         <span className="text-[10px] font-normal px-1.5 py-0.2 bg-emerald-800 rounded">
-                          {selectedLanguage === 'te' ? 'తెలుగు' : selectedLanguage === 'hi' ? 'हिन्दी' : 'English'}
+                          {promptLang === 'kn' ? 'ಕನ್ನಡ' : promptLang === 'te' ? 'తెలుగు' : promptLang === 'hi' ? 'हिन्दी' : 'English'}
                         </span>
                       </p>
                       <p className="text-[11px] text-slate-200 mt-0.5">
@@ -1832,18 +1831,15 @@ export default function AIAssistantPage() {
                         type="button"
                         onClick={() => {
                           if (isRecordingAudio) {
-                            stopAudioRecordingFallback(true);
+                            stopAudioRecordingFallback(false);
                           } else {
                             stopVoiceRecognition();
-                            if (inputMessage.trim()) {
-                              handleSendMessage(inputMessage, true);
-                            }
                           }
                         }}
                         className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl font-bold text-xs flex items-center gap-1 shadow-xs transition-colors"
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>Send</span>
+                        <span>Finish &amp; Review</span>
                       </button>
                       <button
                         type="button"
@@ -1858,19 +1854,52 @@ export default function AIAssistantPage() {
                 </div>
               )}
 
+              {/* Recognized Transcript Review Banner (before submitting) */}
+              {!isListening && !isRecordingAudio && !isTranscribing && recognizedTranscript && (
+                <div
+                  data-testid="recognized-transcript-banner"
+                  className="bg-emerald-50 border border-emerald-200 rounded-2xl p-2.5 px-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950"
+                >
+                  <div className="flex-1 min-w-[200px]">
+                    <span className="font-bold text-emerald-800">Recognized Transcript: </span>
+                    <span className="italic">&ldquo;{recognizedTranscript}&rdquo;</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSendMessage(inputMessage, true)}
+                      disabled={!inputMessage.trim() || isLoading}
+                      className="px-3 py-1 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg font-bold text-xs"
+                    >
+                      {t.aiPage.sendBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecognizedTranscript(null);
+                        setInputMessage('');
+                      }}
+                      className="px-2 py-1 text-slate-600 hover:text-slate-900 rounded-lg text-xs"
+                    >
+                      {t.actions.cancel}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Main Rounded Input Bar with Mic & Send */}
               <div className="relative flex items-center bg-white rounded-2xl border border-slate-300 shadow-sm focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-600/20 transition-all p-1.5 pl-3">
                 
                 {/* Voice Input Microphone Button */}
                 <button
                   type="button"
+                  data-testid="voice-mic-btn"
                   disabled={isTranscribing}
                   onClick={() => {
                     if (isTranscribing) return;
                     if (isListening || isRecordingAudio) {
                       stopVoiceRecognition();
                     } else {
-                      setAutoSpeakNext(true);
                       startVoiceRecognition();
                     }
                   }}
@@ -1905,13 +1934,7 @@ export default function AIAssistantPage() {
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder={
-                    selectedLanguage === 'te'
-                      ? "క్రిషిజాల్‌ని అడగండి లేదా మాట్లాడండి (ఉదా: వరి పొలానికి నీరు పెట్టాలా?)..."
-                      : selectedLanguage === 'hi'
-                      ? "कृषि-जल से पूछें या बोलें (उदा: क्या आज धान को पानी चाहिए?)..."
-                      : "Ask or speak to KrishiJal AI in Telugu, Hindi, or English..."
-                  }
+                  placeholder={t.aiPage.inputPlaceholder}
                   disabled={isLoading}
                   className="w-full py-2.5 text-xs sm:text-sm font-medium text-slate-900 bg-transparent placeholder-slate-400 focus:outline-hidden disabled:opacity-60 pr-12"
                 />
@@ -1926,7 +1949,7 @@ export default function AIAssistantPage() {
                       ? 'bg-slate-900 hover:bg-emerald-800 text-white shadow-xs'
                       : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                   }`}
-                  title="Send prompt"
+                  title={t.aiPage.sendBtn}
                 >
                   <ArrowUp className="h-4 w-4 stroke-[2.5]" />
                 </button>
@@ -1935,7 +1958,7 @@ export default function AIAssistantPage() {
               {/* Disclaimer & Voice Info Footer */}
               <div className="flex items-center justify-between text-[10px] text-slate-400 px-1">
                 <span>
-                  🎙️ Multilingual Voice Engine (Telugu • Hindi • English) • IoT Grounded
+                  🎙️ Sarvam AI Voice Engine (English • हिन्दी • ಕನ್ನಡ) • ML &amp; IoT Grounded
                 </span>
                 <span>KrishiJal Smart Irrigation</span>
               </div>

@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "author": "KrishiJal Smart Irrigation Team",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "soil_probe",
+      "top": -110,
+      "left": -155,
+      "attrs": {
+        "label": "Simulated Soil Moisture Probe"
+      }
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht",
+      "top": -125,
+      "left": 145,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "tx_led",
+      "top": 145,
+      "left": 165,
+      "attrs": {
+        "color": "green",
+        "label": "Telemetry TX LED"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 195,
+      "left": 115,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "valve_relay",
+      "top": 150,
+      "left": -175,
+      "attrs": {
+        "label": "Simulated Valve Relay"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "valve_led",
+      "top": 235,
+      "left": -85,
+      "attrs": {
+        "color": "blue",
+        "label": "Valve ON Indicator"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 275,
+      "left": -135,
+      "attrs": {
+        "value": "220"
+      }
+    }
+  ],
+  "connections": [
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ],
+    [ "soil_probe:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "soil_probe:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "soil_probe:SIG", "esp:D34", "green", [ "v0" ] ],
+    [ "dht:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "dht:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "dht:SDA", "esp:D15", "blue", [ "v0" ] ],
+    [ "esp:D2", "r1:1", "yellow", [ "v0" ] ],
+    [ "r1:2", "tx_led:A", "yellow", [ "v0" ] ],
+    [ "tx_led:C", "esp:GND.1", "black", [ "v0" ] ],
+    [ "valve_relay:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "valve_relay:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "esp:D26", "valve_relay:IN", "orange", [ "v0" ] ],
+    [ "esp:D27", "r2:1", "cyan", [ "v0" ] ],
+    [ "r2:2", "valve_led:A", "cyan", [ "v0" ] ],
+    [ "valve_led:C", "esp:GND.2", "black", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}
